@@ -27,10 +27,10 @@ class Recommendation extends Model
         return $this->hasOneThrough(
             AuditAssignment::class,
             AuditFinding::class,
-            'id',                   // Foreign key di audit_findings (referensi ke rekomendasi)
-            'id',                   // Foreign key di audit_assignments
-            'audit_finding_id',     // Local key di recommendations
-            'audit_assignment_id'   // Local key di audit_findings
+            'id',            // Foreign key di audit_findings
+            'id',            // Foreign key di audit_assignments
+            'finding_id',    // Local key di recommendations
+            'assignment_id'  // Local key di audit_findings
         );
     }
 
@@ -39,6 +39,14 @@ class Recommendation extends Model
      */
     public function followUps()
     {
-        return $this->hasMany(FollowUpSubmission::class, 'recommendation_id');
+        return $this->hasMany(FollowUpSubmission::class, 'recommendation_id')->latest();
+    }
+
+    /**
+     * Alias agar pemanggilan followUpSubmissions tetap aman
+     */
+    public function followUpSubmissions()
+    {
+        return $this->followUps();
     }
 }

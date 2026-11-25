@@ -7,7 +7,6 @@ use App\Models\DocumentRequest;
 use App\Models\DocumentSubmission;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Storage;
 
 class DocumentRequestController extends Controller
 {
@@ -64,7 +63,6 @@ class DocumentRequestController extends Controller
     }
 
     // Auditee mengunggah berkas tanggapan
-    // Auditee mengunggah berkas tanggapan
     public function uploadSubmission(Request $request, DocumentRequest $documentRequest)
     {
         $request->validate([
@@ -113,9 +111,14 @@ class DocumentRequestController extends Controller
             ->with('success', 'Berkas dokumen berhasil diunggah dan notifikasi terkirim ke Auditor.');
     }
 
-    // Auditor memverifikasi berkas (Terima / Minta Perbaikan)
+    // Auditor memverifikasi berkas (Terima / Minta Perbaikan) - hanya 1 kali
     public function verifySubmission(Request $request, DocumentSubmission $submission)
     {
+        $currentStatus = strtolower((string) $submission->verification_status);
+        if (in_array($currentStatus, ['accepted', 'rejected'])) {
+            return back()->with('error', 'Berkas ini sudah diverifikasi dan tidak dapat diubah kembali.');
+        }
+
         $validated = $request->validate([
             'verification_status' => ['required', 'in:accepted,rejected'],
             'notes' => ['nullable', 'string'],
@@ -127,10 +130,12 @@ class DocumentRequestController extends Controller
         ]);
 
         $parentRequest = $submission->request;
-        if ($validated['verification_status'] === 'rejected') {
-            $parentRequest->update(['status' => 'revision_needed']);
-        } elseif ($validated['verification_status'] === 'accepted') {
-            $parentRequest->update(['status' => 'fulfilled']);
+        if ($parentRequest) {
+            if ($validated['verification_status'] === 'rejected') {
+                $parentRequest->update(['status' => 'revision_needed']);
+            } elseif ($validated['verification_status'] === 'accepted') {
+                $parentRequest->update(['status' => 'fulfilled']);
+            }
         }
 
         return back()->with('success', 'Status verifikasi berkas berhasil diperbarui.');

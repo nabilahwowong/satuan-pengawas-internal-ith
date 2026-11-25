@@ -12,8 +12,7 @@ class AuditeeWorkspaceController extends Controller
     {
         $unitId = Auth::user()->work_unit_id;
         $assignments = AuditAssignment::where('work_unit_id', $unitId)
-            ->where('status', '!=', 'draft')
-            ->with(['documentRequests.submissions'])
+            ->with(['documentRequests.submissions.submitter'])
             ->latest()
             ->get();
 
@@ -25,8 +24,7 @@ class AuditeeWorkspaceController extends Controller
     {
         $unitId = Auth::user()->work_unit_id;
         $assignments = AuditAssignment::where('work_unit_id', $unitId)
-            // ->where('status', '!=', 'draft') // <-- Komentari atau hapus baris ini jika ingin menampilkan semua penugasan unit
-            ->with(['findings.recommendations'])
+            ->with(['findings.recommendations', 'findings.responses.user'])
             ->latest()
             ->get();
 
@@ -38,8 +36,10 @@ class AuditeeWorkspaceController extends Controller
     {
         $unitId = Auth::user()->work_unit_id;
         $assignments = AuditAssignment::where('work_unit_id', $unitId)
-            ->where('status', '!=', 'draft')
-            ->with(['findings.recommendations.followUps'])
+            ->with([
+                'findings.recommendations.followUps.submittedBy',
+                'findings.recommendations.followUps.verifiedBy',
+            ])
             ->latest()
             ->get();
 

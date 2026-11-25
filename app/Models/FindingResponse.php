@@ -4,16 +4,16 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletes;
+// Hapus baris use Illuminate\Database\Eloquent\SoftDeletes; jika tidak dipakai
 
 class FindingResponse extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory; // <-- Hapus SoftDeletes di sini
 
-    protected $table = 'finding_responses'; // Sesuaikan jika nama tabel Anda berbeda
+    protected $table = 'finding_responses';
 
     protected $fillable = [
-        'audit_finding_id', // atau finding_id, sesuaikan dengan foreign key di database Anda
+        'finding_id',
         'user_id',
         'response',
         'status',
@@ -26,6 +26,6 @@ class FindingResponse extends Model
 
     public function finding()
     {
-        return $this->belongsTo(AuditFinding::class, 'audit_finding_id');
+        return $this->belongsTo(AuditFinding::class, 'finding_id');
     }
 }

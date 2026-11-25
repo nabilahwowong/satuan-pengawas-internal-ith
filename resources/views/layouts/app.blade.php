@@ -202,9 +202,20 @@
 
             <!-- Page Body -->
             <div class="p-8 overflow-y-auto flex-1">
-                @if (session('success'))
+                @php
+                    $flashSuccess = session()->pull('success');
+                    $flashError = session()->pull('error');
+                @endphp
+
+                @if ($flashSuccess)
                     <div class="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold shadow-2xs">
-                        ✅ {{ session('success') }}
+                        ✅ {{ $flashSuccess }}
+                    </div>
+                @endif
+
+                @if ($flashError)
+                    <div class="mb-6 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-semibold shadow-2xs">
+                        {{ $flashError }}
                     </div>
                 @endif
 

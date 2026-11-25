@@ -107,11 +107,12 @@ class AuditAssignmentController extends Controller
 
         // Memuat relasi lengkap termasuk documentRequests, submissions, dan submitter-nya
         $assignment->load([
-            'workUnit',
-            'auditors',
-            'documentRequests.submissions.submitter',
-            'findings.recommendations'
-        ]);
+        'workUnit',
+        'auditors',
+        'documentRequests.submissions.submitter',
+        'findings.responses.user',
+        'findings.recommendations.followUps.submittedBy',
+    ]);
 
         return view('assignments.show', compact('assignment'));
     }

@@ -2,29 +2,28 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\AuditAssignment;
 use App\Models\AuditFinding;
 use App\Models\FindingResponse;
-use App\Models\Recommendation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class AuditFindingController extends Controller
 {
-    // Menampilkan daftar temuan pada penugasan tertentu
     public function index(AuditAssignment $assignment)
     {
-        $assignment->load(['workUnit', 'auditors']);
-        $findings = AuditFinding::with(['recommendations', 'responses.user'])
-            ->where('assignment_id', $assignment->id)
-            ->latest()
-            ->get();
+        $assignment->load([
+            'workUnit',
+            'auditors',
+            'findings.recommendations',
+            'findings.responses.user'
+        ]);
 
-        return view('findings.index', compact('assignment', 'findings'));
+        return view('assignments.findings.index', compact('assignment'));
     }
 
-    // Auditor menerbitkan temuan baru beserta rekomendasinya
     public function store(Request $request, AuditAssignment $assignment)
     {
         $validated = $request->validate([
@@ -32,53 +31,76 @@ class AuditFindingController extends Controller
             'condition' => ['required', 'string'],
             'criteria' => ['required', 'string'],
             'cause' => ['required', 'string'],
-            'impact' => ['required', 'string'], // Disesuaikan dari 'effect' ke 'impact'
-            'recommendation' => ['required', 'string'], // Disesuaikan dengan input tunggal dari form modal
+            'effect' => ['nullable', 'string', 'required_without:impact'],
+            'impact' => ['nullable', 'string', 'required_without:effect'],
+            'recommendations' => ['nullable', 'array', 'min:1', 'required_without:recommendation'],
+            'recommendations.*' => ['required', 'string'],
+            'recommendation' => ['nullable', 'string', 'required_without:recommendations'],
         ]);
 
-        DB::transaction(function () use ($validated, $assignment) {
-            // Generate otomatis nomor temuan jika belum ada kolomnya di form
-            $findingNumber = 'TMP-' . date('Ymd') . '-' . rand(100, 999);
+        $effectText = $validated['effect'] ?? $validated['impact'];
+        $recommendationsList = $validated['recommendations'] ?? [$validated['recommendation']];
 
-            // 1. Simpan Temuan Audit
-            $finding = $assignment->findings()->create([
-                'finding_number' => $findingNumber,
-                'title' => $validated['title'],
-                'condition' => $validated['condition'],
-                'criteria' => $validated['criteria'],
-                'cause' => $validated['cause'],
-                'effect' => $validated['impact'], // Masukkan ke kolom effect di database
-            ]);
+        $findingNumber = 'TMP-' . date('Ymd') . '-' . rand(100, 999);
 
-            // 2. Simpan Rekomendasi Tindak Lanjut
-            if (!empty(trim($validated['recommendation']))) {
-                $finding->recommendations()->create([
-                    'recommendation_text' => $validated['recommendation'], // Sesuaikan dengan kolom tabel recommendations Anda jika pakai recommendation_text/content
-                    'status' => 'open',
-                ]);
+        $finding = $assignment->findings()->create([
+            'finding_number' => $findingNumber,
+            'title' => $validated['title'],
+            'condition' => $validated['condition'],
+            'criteria' => $validated['criteria'],
+            'cause' => $validated['cause'],
+            'effect' => $effectText,
+        ]);
+
+        $hasRecText = Schema::hasColumn('recommendations', 'recommendation_text');
+        $hasRecCol = Schema::hasColumn('recommendations', 'recommendation');
+
+        foreach ($recommendationsList as $recText) {
+            $payload = [];
+            if ($hasRecText) {
+                $payload['recommendation_text'] = $recText;
             }
-        });
+            if ($hasRecCol) {
+                $payload['recommendation'] = $recText;
+            }
+            if (empty($payload)) {
+                $payload['recommendation_text'] = $recText;
+            }
 
-        return back()->with('success', 'Lembar temuan audit dan rekomendasi berhasil disimpan.');
+            $finding->recommendations()->create($payload);
+        }
+
+        ActivityLog::record(
+            'CREATE',
+            'Temuan Audit',
+            "Menambahkan temuan audit baru ({$findingNumber}) pada penugasan {$assignment->assignment_number}."
+        );
+
+        return back()->with('success', 'Temuan dan rekomendasi berhasil ditambahkan.');
     }
 
-    // Auditee memberikan tanggapan/klarifikasi atas temuan
     public function storeResponse(Request $request, AuditFinding $finding)
     {
-        $validated = $request->validate([
+        $request->validate([
             'response' => ['required', 'string'],
         ]);
 
-        // Jika tabel findings Anda memiliki kolom 'auditee_response', simpan langsung ke finding:
-        // $finding->update(['auditee_response' => $validated['response']]);
+        // Cek apakah user yang login dari unit terkait sudah pernah mengirim tanggapan untuk temuan ini
+        $existingResponse = FindingResponse::where('finding_id', $finding->id)
+            ->where('user_id', Auth::id())
+            ->first();
 
-        // Atau jika menggunakan relasi responses:
-        $finding->responses()->create([
+        if ($existingResponse) {
+            return back()->with('error', 'Anda sudah mengirimkan tanggapan untuk temuan ini dan tidak dapat mengubahnya kembali.');
+        }
+
+        FindingResponse::create([
+            'finding_id' => $finding->id,
             'user_id' => Auth::id(),
-            'response' => $validated['response'],
+            'response' => $request->response,
             'status' => 'submitted',
         ]);
 
-        return back()->with('success', 'Tanggapan auditee berhasil dikirimkan ke tim auditor.');
+        return back()->with('success', 'Tanggapan berhasil dikirim.');
     }
 }

@@ -1,26 +1,30 @@
 <?php
 
+use App\Http\Controllers\Admin\ActivityLogController;
 use App\Http\Controllers\Admin\CmsController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\WorkUnitController;
 use App\Http\Controllers\AuditAssignmentController;
 use App\Http\Controllers\AuditFindingController;
 use App\Http\Controllers\AuditReportController;
+use App\Http\Controllers\AuditeeWorkspaceController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ContentManagementController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentRequestController;
 use App\Http\Controllers\FollowUpController;
+use App\Http\Controllers\MonitoringExportController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicController;
 use App\Http\Controllers\SurveyController;
-use App\Http\Controllers\MonitoringExportController;
-use App\Http\Controllers\Admin\ActivityLogController;
-use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\NotificationController;
-use App\Http\Controllers\AuditeeWorkspaceController;
-use App\Models\DocumentRequest;
 use App\Models\AuditFinding;
+use App\Models\DocumentRequest;
+use App\Models\Recommendation;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 
 /*
 |--------------------------------------------------------------------------
@@ -55,6 +59,48 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout')->middl
 |--------------------------------------------------------------------------
 */
 Route::middleware('auth')->group(function () {
+
+    // Preview Inline PDF di Tab Baru
+    Route::get('/berkas/lihat', function (Request $request) {
+        $path = (string) $request->query('path', '');
+        $path = ltrim(str_replace('\\', '/', $path), '/');
+
+        if ($path === '' || str_contains($path, '..')) {
+            abort(404);
+        }
+
+        $allowedPrefixes = [
+            'document_submissions/',
+            'documents/',
+            'follow_up_evidences/',
+            'followups/',
+        ];
+
+        $isAllowed = false;
+        foreach ($allowedPrefixes as $prefix) {
+            if (str_starts_with($path, $prefix)) {
+                $isAllowed = true;
+                break;
+            }
+        }
+
+        if (!$isAllowed || !Storage::disk('public')->exists($path)) {
+            abort(404);
+        }
+
+        $fullPath = Storage::disk('public')->path($path);
+        $fileName = basename($path);
+        $mimeType = mime_content_type($fullPath) ?: 'application/octet-stream';
+
+        if (strtolower(pathinfo($fileName, PATHINFO_EXTENSION)) === 'pdf' || $mimeType === 'application/pdf') {
+            return response()->file($fullPath, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="' . addslashes($fileName) . '"',
+            ]);
+        }
+
+        return redirect(Storage::url($path));
+    })->name('files.preview');
 
     // ==========================================
     // 1. DASHBOARD & MASTER DATA ADMIN
@@ -107,7 +153,6 @@ Route::middleware('auth')->group(function () {
 
     // B. Dokumen Pemeriksaan
     Route::get('/assignments/{assignment}/documents', [DocumentRequestController::class, 'index'])->name('assignments.documents');
-    Route::get('/assignments/{assignment}/documents', [DocumentRequestController::class, 'index'])->name('documents.index');
 
     Route::middleware('role:admin,auditor')->group(function () {
         Route::post('/assignments/{assignment}/documents', [DocumentRequestController::class, 'storeRequest'])->name('documents.store');
@@ -119,13 +164,12 @@ Route::middleware('auth')->group(function () {
 
         // Rute pengaman GET untuk mencegah MethodNotAllowed / ReflectionException saat validasi unggahan gagal
         Route::get('/documents/{documentRequest}/submit', function (DocumentRequest $documentRequest) {
-            return redirect()->route('documents.index', $documentRequest->assignment_id);
+            return redirect()->route('assignments.show', $documentRequest->assignment_id);
         });
     });
 
     // C. Kertas Kerja Temuan & Rekomendasi
-    Route::get('/assignments/{assignment}/findings', [AuditFindingController::class, 'index'])->name('assignments.findings');
-    Route::get('/assignments/{assignment}/findings', [AuditFindingController::class, 'index'])->name('findings.index');
+    Route::get('/assignments/{assignment}/findings', [AuditAssignmentController::class, 'show'])->name('assignments.findings');
 
     Route::middleware('role:admin,auditor')->group(function () {
         Route::post('/assignments/{assignment}/findings', [AuditFindingController::class, 'store'])->name('findings.store');
@@ -158,6 +202,18 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('role:auditee,admin')->group(function () {
         Route::post('/recommendations/{recommendation}/followup', [FollowUpController::class, 'storeSubmission'])->name('followups.store');
+
+        // Rute pengaman GET agar tidak MethodNotAllowed saat refresh/kembali dari URL followup
+        Route::get('/recommendations/{recommendation}/followup', function (Recommendation $recommendation) {
+            if (Auth::user()?->role === 'auditee') {
+                return redirect()->route('auditee.followups');
+            }
+
+            $assignmentId = $recommendation->finding?->assignment_id;
+            return $assignmentId
+                ? redirect()->route('assignments.show', $assignmentId)
+                : redirect()->route('assignments.index');
+        });
     });
 
     Route::middleware('role:auditor,admin')->group(function () {

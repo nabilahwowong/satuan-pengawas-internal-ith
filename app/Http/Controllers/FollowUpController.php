@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 
 class FollowUpController extends Controller
 {
@@ -19,31 +20,65 @@ class FollowUpController extends Controller
     {
         $assignment->load([
             'workUnit',
-            'findings.recommendations.followUpSubmissions.submittedBy',
-            'findings.recommendations.followUpSubmissions.verifiedBy'
+            'findings.recommendations.followUps.submittedBy',
+            'findings.recommendations.followUps.verifiedBy',
         ]);
 
         return view('followups.index', compact('assignment'));
     }
 
     // Auditee mengunggah laporan tindakan & bukti tindak lanjut
+    // Auditee mengunggah laporan tindakan & bukti tindak lanjut (maksimal 1x selama belum diminta revisi)
     public function storeSubmission(Request $request, Recommendation $recommendation)
     {
+        $existingSubmission = FollowUpSubmission::where('recommendation_id', $recommendation->id)
+            ->latest()
+            ->first();
+
+        // Jika sudah pernah mengirim dan belum berstatus revision_required, cegah pengiriman ulang
+        if ($existingSubmission && $existingSubmission->status !== 'revision_required') {
+            return back()->with('error', 'Bukti tindak lanjut untuk rekomendasi ini sudah dikirim dan tidak dapat diisi berulang kali.');
+        }
+
+        if ($recommendation->status === 'closed') {
+            return back()->with('error', 'Rekomendasi ini sudah dinyatakan tuntas (closed).');
+        }
+
         $request->validate([
-            'action_taken' => ['required', 'string'],
+            'action_taken' => ['nullable', 'string', 'required_without:notes'],
+            'notes' => ['nullable', 'string', 'required_without:action_taken'],
             'evidence_file' => ['required', 'file', 'mimes:pdf,docx,xlsx,zip,jpg,png', 'max:20480'], // maks 20MB
         ]);
 
-        $filePath = $request->file('evidence_file')->store('follow_up_evidences/' . $recommendation->finding->assignment_id, 'public');
+        $actionTaken = $request->input('action_taken') ?? $request->input('notes');
+        $recommendation->loadMissing('finding.assignment');
 
-        DB::transaction(function () use ($request, $recommendation, $filePath) {
-            FollowUpSubmission::create([
+        $uploadedFile = $request->file('evidence_file');
+        $originalName = $uploadedFile->getClientOriginalName();
+        $filePath = $uploadedFile->store(
+            'follow_up_evidences/' . $recommendation->finding->assignment_id,
+            'public'
+        );
+
+        DB::transaction(function () use ($recommendation, $actionTaken, $filePath, $originalName) {
+            $payload = [
                 'recommendation_id' => $recommendation->id,
                 'submitted_by' => Auth::id(),
-                'action_taken' => $request->input('action_taken'),
-                'evidence_path' => $filePath,
+                'action_taken' => $actionTaken,
                 'status' => 'submitted',
-            ]);
+            ];
+
+            if (Schema::hasColumn('follow_up_submissions', 'evidence_file_name')) {
+                $payload['evidence_file_name'] = $originalName;
+            }
+            if (Schema::hasColumn('follow_up_submissions', 'evidence_file_path')) {
+                $payload['evidence_file_path'] = $filePath;
+            }
+            if (Schema::hasColumn('follow_up_submissions', 'evidence_path')) {
+                $payload['evidence_path'] = $filePath;
+            }
+
+            FollowUpSubmission::create($payload);
 
             // Ubah status rekomendasi menjadi sedang diproses
             $recommendation->update(['status' => 'under_review']);
@@ -62,7 +97,7 @@ class FollowUpController extends Controller
             Notification::send($assignment->auditors, new SpiActivityNotification(
                 'Bukti Tindak Lanjut Baru',
                 "Unit {$assignment->workUnit->name} mengunggah bukti tindak lanjut rekomendasi #{$recommendation->id}.",
-                route('assignments.followups', $assignment->id),
+                route('assignments.show', $assignment->id),
                 'info'
             ));
         });
@@ -114,7 +149,7 @@ class FollowUpController extends Controller
                 Notification::send($submission->submittedBy, new SpiActivityNotification(
                     $notifTitle,
                     $notifMsg,
-                    route('assignments.followups', $recommendation->finding->assignment_id),
+                    route('assignments.show', $recommendation->finding->assignment_id),
                     $validated['status'] === 'verified' ? 'success' : 'warning'
                 ));
             }
