@@ -3,8 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Satuan Pengawas Intern - Institut Teknologi Bacharuddin Jusuf Habibie</title>
+    <title>Satuan Pengawas Internal - Institut Teknologi Bacharuddin Jusuf Habibie</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+    </style>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased font-sans">
 
@@ -21,7 +25,17 @@
                 <nav class="hidden md:flex items-center gap-5 text-xs font-semibold text-slate-600">
                     <a href="{{ route('public.home') }}" class="text-indigo-600 font-bold">Beranda</a>
                     <a href="{{ route('public.vision-mission') }}" class="hover:text-indigo-600 transition">Visi & Misi</a>
-                    <a href="{{ route('public.work-programs') }}" class="hover:text-indigo-600 transition">Program Kerja</a>
+                    <div class="relative" x-data="{ open: false }">
+                        <button type="button"
+                                @click="open = !open"
+                                :aria-expanded="open"
+                                class="flex items-center gap-1 text-xs font-semibold {{ request()->routeIs('public.work-programs*') ? 'text-indigo-600 font-bold' : 'text-slate-600 hover:text-indigo-600' }} transition cursor-pointer">
+                            <span>Program Kerja</span>
+                            <span :class="open ? 'rotate-180' : ''" class="text-[10px] leading-none transition-transform duration-150 inline-block">▼</span>
+                        </button>
+
+                        @include('public.partials.work-programs-dropdown')
+                    </div>
                     <a href="{{ route('surveys.index') }}" class="hover:text-indigo-600 transition">Survei Layanan</a>
                 </nav>
 

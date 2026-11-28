@@ -34,6 +34,9 @@ use Illuminate\Support\Facades\Storage;
 Route::get('/', [PublicController::class, 'index'])->name('public.home');
 Route::get('/visi-misi', [PublicController::class, 'visionMission'])->name('public.vision-mission');
 Route::get('/program-kerja', [PublicController::class, 'workPrograms'])->name('public.work-programs');
+Route::get('/program-kerja/rencana-kerja-tahunan', [PublicController::class, 'annualWorkPlan'])->name('public.work-programs.annual');
+Route::get('/program-kerja/cakupan-pengawasan', [PublicController::class, 'supervisionScope'])->name('public.work-programs.scope');
+Route::get('/program-kerja/detail/{program}', [PublicController::class, 'showWorkProgram'])->name('public.work-programs.show');
 Route::get('/berita/{post}', [PublicController::class, 'showPost'])->name('public.post');
 
 // Survei Persepsi Publik Kampus ITH
