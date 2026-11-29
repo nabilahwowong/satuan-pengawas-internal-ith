@@ -3,18 +3,21 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\ActivitySchedule;
 use App\Models\Post;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class CmsController extends Controller
 {
     public function index()
     {
-        $posts = Post::latest()->paginate(10);
-        $schedules = ActivitySchedule::latest()->paginate(10);
-        return view('admin.cms.index', compact('posts', 'schedules'));
+        $posts = Post::latest()->get();
+
+        return view('admin.cms.index', compact('posts'));
     }
 
     public function storePost(Request $request)
@@ -22,31 +25,102 @@ class CmsController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'content' => ['required', 'string'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        Post::create([
+        $data = [
             'title' => $validated['title'],
             'content' => $validated['content'],
-            'user_id' => Auth::id(),
-        ]);
+        ];
 
-        return back()->with('success', 'Informasi atau berita berhasil dipublikasikan.');
+        if (Schema::hasColumn('posts', 'slug')) {
+            $baseSlug = Str::slug($validated['title']) ?: 'berita';
+            $slug = $baseSlug;
+            $counter = 1;
+            while (Post::where('slug', $slug)->exists()) {
+                $slug = "{$baseSlug}-{$counter}";
+                $counter++;
+            }
+            $data['slug'] = $slug;
+        }
+
+        if (Schema::hasColumn('posts', 'excerpt')) {
+            $data['excerpt'] = Str::limit(strip_tags($validated['content']), 140);
+        }
+
+        if ($request->hasFile('image')) {
+            $storedPath = $request->file('image')->store('posts', 'public');
+            if (Schema::hasColumn('posts', 'image_path')) {
+                $data['image_path'] = $storedPath;
+            } elseif (Schema::hasColumn('posts', 'image')) {
+                $data['image'] = $storedPath;
+            } elseif (Schema::hasColumn('posts', 'thumbnail')) {
+                $data['thumbnail'] = $storedPath;
+            }
+        }
+
+        $authorId = Auth::id() ?? User::value('id');
+
+        if (Schema::hasColumn('posts', 'author_id')) {
+            $data['author_id'] = $authorId;
+        }
+
+        if (Schema::hasColumn('posts', 'created_by')) {
+            $data['created_by'] = $authorId;
+        }
+
+        Post::create($data);
+
+        return back()->with('success', 'Berita / pengumuman berhasil dipublikasikan.');
     }
 
-    public function storeSchedule(Request $request)
+    public function updatePost(Request $request, Post $post)
     {
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string'],
-            'start_time' => ['required', 'date'],
-            'end_time' => ['required', 'date', 'after_or_equal:start_time'],
-            'location' => ['nullable', 'string', 'max:255'],
+            'content' => ['required', 'string'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        ActivitySchedule::create(array_merge($validated, [
-            'created_by' => Auth::id(),
-        ]));
+        $data = [
+            'title' => $validated['title'],
+            'content' => $validated['content'],
+        ];
 
-        return back()->with('success', 'Agenda kegiatan pengawasan berhasil ditambahkan.');
+        if (Schema::hasColumn('posts', 'excerpt')) {
+            $data['excerpt'] = Str::limit(strip_tags($validated['content']), 140);
+        }
+
+        if ($request->hasFile('image')) {
+            $storedPath = $request->file('image')->store('posts', 'public');
+
+            foreach (['image_path', 'image', 'thumbnail'] as $col) {
+                if (Schema::hasColumn('posts', $col)) {
+                    $oldPhoto = $post->{$col};
+                    if ($oldPhoto) {
+                        Storage::disk('public')->delete(ltrim(str_replace('\\', '/', $oldPhoto), '/'));
+                    }
+                    $data[$col] = $storedPath;
+                    break;
+                }
+            }
+        }
+
+        $post->update($data);
+
+        return back()->with('success', 'Berita / pengumuman berhasil diperbarui.');
+    }
+
+    public function destroyPost(Post $post)
+    {
+        foreach (['image_path', 'image', 'thumbnail'] as $col) {
+            if (Schema::hasColumn('posts', $col) && !empty($post->{$col})) {
+                Storage::disk('public')->delete(ltrim(str_replace('\\', '/', $post->{$col}), '/'));
+            }
+        }
+
+        $post->delete();
+
+        return back()->with('success', 'Berita / pengumuman berhasil dihapus.');
     }
 }

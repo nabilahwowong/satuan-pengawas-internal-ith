@@ -53,7 +53,7 @@
                         </a>
                         <a href="{{ route('admin.cms.index') }}"
                            class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('admin.cms.*') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
-                            <span class="text-sm">📰</span> <span>Berita & Agenda CMS</span>
+                            <span class="text-sm">📰</span> <span>Berita</span>
                         </a>
                     @endif
 

@@ -37,7 +37,7 @@
                             <span :class="open ? 'rotate-180' : ''" class="text-[10px] leading-none transition-transform duration-150 inline-block">▼</span>
                         </button>
 
-                        @include('public.partials.work-programs-dropdown', ['programs' => $programs])
+                        @include('public.partials.service-dropdown', ['programs' => $programs])
                     </div>
 
                     <a href="{{ route('surveys.index') }}" class="text-slate-600 hover:text-indigo-600 transition">Survei Layanan</a>

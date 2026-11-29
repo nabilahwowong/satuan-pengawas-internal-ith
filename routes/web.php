@@ -32,11 +32,13 @@ use Illuminate\Support\Facades\Storage;
 |--------------------------------------------------------------------------
 */
 Route::get('/', [PublicController::class, 'index'])->name('public.home');
+Route::get('/profil-spi/{slug}', [PublicController::class, 'showProfile'])->name('public.profile.show');
 Route::get('/visi-misi', [PublicController::class, 'visionMission'])->name('public.vision-mission');
 Route::get('/program-kerja', [PublicController::class, 'workPrograms'])->name('public.work-programs');
 Route::get('/program-kerja/rencana-kerja-tahunan', [PublicController::class, 'annualWorkPlan'])->name('public.work-programs.annual');
 Route::get('/program-kerja/cakupan-pengawasan', [PublicController::class, 'supervisionScope'])->name('public.work-programs.scope');
 Route::get('/program-kerja/detail/{program}', [PublicController::class, 'showWorkProgram'])->name('public.work-programs.show');
+Route::get('/layanan/{slug}', [PublicController::class, 'showService'])->name('public.service.show');
 Route::get('/berita/{post}', [PublicController::class, 'showPost'])->name('public.post');
 
 // Survei Persepsi Publik Kampus ITH
@@ -115,10 +117,14 @@ Route::middleware('auth')->group(function () {
         Route::resource('units', WorkUnitController::class)->except(['create', 'edit', 'show']);
         Route::resource('users', UserController::class)->only(['index', 'store', 'destroy']);
 
-        // CMS Publik & Agenda
+        // CMS Publik
         Route::get('/cms', [CmsController::class, 'index'])->name('cms.index');
+        Route::get('/cms/posts', function () {
+            return redirect()->route('admin.cms.index');
+        });
         Route::post('/cms/posts', [CmsController::class, 'storePost'])->name('cms.posts.store');
-        Route::post('/cms/schedules', [CmsController::class, 'storeSchedule'])->name('cms.schedules.store');
+        Route::put('/cms/posts/{post}', [CmsController::class, 'updatePost'])->name('cms.posts.update');
+        Route::delete('/cms/posts/{post}', [CmsController::class, 'destroyPost'])->name('cms.posts.destroy');
     });
 
     // ==========================================
@@ -229,9 +235,26 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:admin,auditor')->prefix('portal-konten')->name('content.')->group(function () {
         Route::get('/', [ContentManagementController::class, 'index'])->name('index');
         Route::put('/profile', [ContentManagementController::class, 'updateProfile'])->name('profile.update');
+
         Route::post('/programs', [ContentManagementController::class, 'storeProgram'])->name('programs.store');
         Route::put('/programs/{program}', [ContentManagementController::class, 'updateProgram'])->name('programs.update');
         Route::delete('/programs/{program}', [ContentManagementController::class, 'destroyProgram'])->name('programs.destroy');
+
+        Route::post('/layanan', [ContentManagementController::class, 'storeServiceMenu'])->name('services.store');
+        Route::put('/layanan/{serviceMenu}', [ContentManagementController::class, 'updateServiceMenu'])->name('services.update');
+        Route::delete('/layanan/{serviceMenu}', [ContentManagementController::class, 'destroyServiceMenu'])->name('services.destroy');
+
+        Route::post('/layanan/{serviceMenu}/items', [ContentManagementController::class, 'storeServiceMenuItem'])->name('service-items.store');
+        Route::put('/layanan-items/{item}', [ContentManagementController::class, 'updateServiceMenuItem'])->name('service-items.update');
+        Route::delete('/layanan-items/{item}', [ContentManagementController::class, 'destroyServiceMenuItem'])->name('service-items.destroy');
+
+        Route::post('/profil-menu', [ContentManagementController::class, 'storeProfileMenu'])->name('profile-menus.store');
+        Route::put('/profil-menu/{profileMenu}', [ContentManagementController::class, 'updateProfileMenu'])->name('profile-menus.update');
+        Route::delete('/profil-menu/{profileMenu}', [ContentManagementController::class, 'destroyProfileMenu'])->name('profile-menus.destroy');
+
+        Route::post('/profil-menu/{profileMenu}/items', [ContentManagementController::class, 'storeProfileMenuItem'])->name('profile-menu-items.store');
+        Route::put('/profil-menu-items/{item}', [ContentManagementController::class, 'updateProfileMenuItem'])->name('profile-menu-items.update');
+        Route::delete('/profil-menu-items/{item}', [ContentManagementController::class, 'destroyProfileMenuItem'])->name('profile-menu-items.destroy');
     });
 
     Route::middleware('role:admin,auditor,approver')->group(function () {

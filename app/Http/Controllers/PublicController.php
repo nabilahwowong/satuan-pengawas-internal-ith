@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivitySchedule;
 use App\Models\Post;
+use App\Models\ProfileMenu;
+use App\Models\ServiceMenu;
 use App\Models\SpiProfile;
 use App\Models\WorkProgram;
 use Illuminate\Http\Request;
@@ -18,18 +20,78 @@ class PublicController extends Controller
             ->orderBy('start_time', 'asc')
             ->take(5)
             ->get();
-        $programs = WorkProgram::orderBy('order_num', 'asc')->get();
+        $profile = SpiProfile::firstOrCreate(['id' => 1]);
+        $programs = WorkProgram::orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $serviceMenus = ServiceMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $profileMenus = ProfileMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
 
-        return view('public.home', compact('posts', 'schedules', 'programs'));
+        return view('public.home', compact(
+            'posts',
+            'schedules',
+            'profile',
+            'programs',
+            'serviceMenus',
+            'profileMenus'
+        ));
     }
 
-    // Halaman Khusus Visi & Misi
+    // Halaman Khusus Detail Sub-Menu Profil SPI
+    public function showProfile(string $slug)
+    {
+        $programs = WorkProgram::orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $serviceMenus = ServiceMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $profileMenus = ProfileMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $menu = ProfileMenu::with('items')->where('slug', $slug)->first();
+
+        if (!$menu) {
+            $page = [
+                'code' => null,
+                'title' => 'Profil SPI',
+                'summary' => 'Konten sub menu Profil SPI belum tersedia.',
+                'items' => [],
+            ];
+
+            return view('public.profile-detail', compact('page', 'programs', 'serviceMenus', 'profileMenus'));
+        }
+
+        $page = [
+            'code' => $menu->code,
+            'title' => $menu->title,
+            'summary' => $menu->summary,
+            'items' => $menu->items->pluck('content')->values()->all(),
+        ];
+
+        return view('public.profile-detail', compact('page', 'programs', 'serviceMenus', 'profileMenus'));
+    }
+
+    // Kompatibilitas akses /visi-misi langsung ke sub-menu Visi & Misi
     public function visionMission()
     {
-        $profile = SpiProfile::firstOrCreate(['id' => 1]);
-        $programs = WorkProgram::orderBy('order_num', 'asc')->get();
+        $firstMenu = ProfileMenu::where('slug', 'visi-misi')->first()
+            ?? ProfileMenu::orderBy('order_num', 'asc')->orderBy('id', 'asc')->first();
 
-        return view('public.vision-mission', compact('profile', 'programs'));
+        if ($firstMenu) {
+            return redirect()->route('public.profile.show', $firstMenu->slug);
+        }
+
+        return redirect()->route('public.profile.show', 'visi-misi');
     }
 
     // Arahkan /program-kerja ke halaman utama Rencana Kerja Tahunan
@@ -41,31 +103,104 @@ class PublicController extends Controller
     // Halaman Submenu Rencana Kerja Tahunan
     public function annualWorkPlan()
     {
-        $programs = WorkProgram::orderBy('order_num', 'asc')->get();
+        $programs = WorkProgram::orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $serviceMenus = ServiceMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $profileMenus = ProfileMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
 
-        return view('public.annual-work-plan', compact('programs'));
+        return view('public.annual-work-plan', compact('programs', 'serviceMenus', 'profileMenus'));
     }
 
     // Halaman Submenu Cakupan Pengawasan
     public function supervisionScope()
     {
-        $programs = WorkProgram::orderBy('order_num', 'asc')->get();
+        $programs = WorkProgram::orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $serviceMenus = ServiceMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $profileMenus = ProfileMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
 
-        return view('public.supervision-scope', compact('programs'));
+        return view('public.supervision-scope', compact('programs', 'serviceMenus', 'profileMenus'));
+    }
+
+    // Halaman Khusus Masing-Masing Bagian Layanan / Rencana Kerja SPI 2026
+    public function showService(string $slug)
+    {
+        $programs = WorkProgram::orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $serviceMenus = ServiceMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $profileMenus = ProfileMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $menu = ServiceMenu::with('items')->where('slug', $slug)->firstOrFail();
+
+        if ($menu->sync_work_programs) {
+            $items = $programs->map(function ($prog) {
+                $desc = $prog->description ? " ({$prog->description})" : '';
+                return "{$prog->order_num}. {$prog->title}{$desc}";
+            })->values()->all();
+        } else {
+            $items = $menu->items->pluck('content')->values()->all();
+        }
+
+        $page = [
+            'code' => $menu->code,
+            'title' => $menu->title,
+            'summary' => $menu->summary,
+            'items' => $items,
+        ];
+
+        return view('public.service-detail', compact('page', 'programs', 'serviceMenus', 'profileMenus'));
     }
 
     // Halaman Khusus Masing-Masing Program Kerja (Saat Diklik)
     public function showWorkProgram(WorkProgram $program)
     {
-        $programs = WorkProgram::orderBy('order_num', 'asc')->get();
+        $programs = WorkProgram::orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $serviceMenus = ServiceMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $profileMenus = ProfileMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
 
-        return view('public.work-program-detail', compact('program', 'programs'));
+        return view('public.service-detail', compact('program', 'programs', 'serviceMenus', 'profileMenus'));
     }
 
     public function showPost(Post $post)
     {
-        $programs = WorkProgram::orderBy('order_num', 'asc')->get();
+        $serviceMenus = ServiceMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+        $profileMenus = ProfileMenu::with('items')
+            ->orderBy('order_num', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
 
-        return view('public.post-detail', compact('post', 'programs'));
+        return view('public.post-detail', compact('post', 'serviceMenus', 'profileMenus'));
     }
 }
