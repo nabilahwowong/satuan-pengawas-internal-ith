@@ -16,15 +16,17 @@ class AuditAssignmentController extends Controller
     {
         $user = Auth::user();
 
-        // Jika role-nya auditee, tampilkan penugasan aktif (bukan draft) khusus unit kerjanya
         if ($user->role === 'auditee') {
-            $assignments = AuditAssignment::with(['workUnit', 'leader'])
-                ->where('work_unit_id', $user->work_unit_id)
-                ->where('status', '!=', 'draft')
-                ->latest()
-                ->paginate(10);
+            if (empty($user->work_unit_id)) {
+                $assignments = AuditAssignment::whereRaw('1 = 0')->paginate(10);
+            } else {
+                $assignments = AuditAssignment::with(['workUnit', 'leader'])
+                    ->where('work_unit_id', $user->work_unit_id)
+                    ->where('status', '!=', 'draft')
+                    ->latest()
+                    ->paginate(10);
+            }
         } else {
-            // Admin, Auditor, dan Approver melihat seluruh penugasan dengan paginasi
             $assignments = AuditAssignment::with(['workUnit', 'leader'])
                 ->latest()
                 ->paginate(10);
@@ -56,7 +58,6 @@ class AuditAssignmentController extends Controller
         ]);
 
         DB::transaction(function () use ($validated) {
-            // 1. Buat Header Penugasan Audit
             $assignment = AuditAssignment::create([
                 'assignment_number' => $validated['assignment_number'],
                 'title' => $validated['title'],
@@ -68,12 +69,10 @@ class AuditAssignmentController extends Controller
                 'created_by' => Auth::id(),
             ]);
 
-            // 2. Kaitkan Ketua Tim
             $assignment->auditors()->attach($validated['leader_id'], [
                 'role_in_team' => 'ketua_tim',
             ]);
 
-            // 3. Kaitkan Anggota Tim (jika ada)
             if (!empty($validated['member_ids'])) {
                 foreach ($validated['member_ids'] as $memberId) {
                     if ($memberId != $validated['leader_id']) {
@@ -84,7 +83,6 @@ class AuditAssignmentController extends Controller
                 }
             }
 
-            // 4. Catat ke Jejak Audit Sistem (Activity Log)
             $assignment->load('workUnit');
             ActivityLog::record(
                 'CREATE',
@@ -100,19 +98,17 @@ class AuditAssignmentController extends Controller
     {
         $user = Auth::user();
 
-        // Pengecekan akses dilonggarkan (hanya mencocokkan unit jika rolenya auditee, status draft diabaikan agar tidak 403)
-        if ($user->role === 'auditee' && $assignment->work_unit_id !== $user->work_unit_id) {
+        if ($user->role === 'auditee' && (empty($user->work_unit_id) || (int) $assignment->work_unit_id !== (int) $user->work_unit_id)) {
             abort(403, 'Anda tidak memiliki akses ke penugasan audit ini.');
         }
 
-        // Memuat relasi lengkap termasuk documentRequests, submissions, dan submitter-nya
         $assignment->load([
-        'workUnit',
-        'auditors',
-        'documentRequests.submissions.submitter',
-        'findings.responses.user',
-        'findings.recommendations.followUps.submittedBy',
-    ]);
+            'workUnit',
+            'auditors',
+            'documentRequests.submissions.submitter',
+            'findings.responses.user',
+            'findings.recommendations.followUps.submittedBy',
+        ]);
 
         return view('assignments.show', compact('assignment'));
     }

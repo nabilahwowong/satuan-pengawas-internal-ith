@@ -10,9 +10,21 @@ use Illuminate\Support\Facades\Auth;
 
 class DocumentRequestController extends Controller
 {
+    protected function authorizeAuditeeUnit(?int $assignmentWorkUnitId): void
+    {
+        $user = Auth::user();
+        if ($user && $user->role === 'auditee') {
+            if (empty($user->work_unit_id) || (int) $assignmentWorkUnitId !== (int) $user->work_unit_id) {
+                abort(403, 'Anda tidak memiliki akses ke data unit kerja lain.');
+            }
+        }
+    }
+
     // Halaman daftar dokumen per penugasan audit
     public function index(AuditAssignment $assignment)
     {
+        $this->authorizeAuditeeUnit($assignment->work_unit_id);
+
         $assignment->load(['workUnit', 'auditors']);
         $requests = DocumentRequest::with(['submissions.submitter'])
             ->where('assignment_id', $assignment->id)
@@ -65,8 +77,11 @@ class DocumentRequestController extends Controller
     // Auditee mengunggah berkas tanggapan
     public function uploadSubmission(Request $request, DocumentRequest $documentRequest)
     {
+        $documentRequest->loadMissing('assignment');
+        $this->authorizeAuditeeUnit($documentRequest->assignment?->work_unit_id);
+
         $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf,docx,xlsx,xls,zip,rar', 'max:20480'], // maks 20MB
+            'file' => ['required', 'file', 'mimes:pdf,docx,xlsx,xls,zip,rar', 'max:20480'],
             'notes' => ['nullable', 'string'],
         ]);
 
@@ -85,9 +100,6 @@ class DocumentRequestController extends Controller
 
         $documentRequest->update(['status' => 'fulfilled']);
 
-        // ==========================================
-        // KIRIM NOTIFIKASI KE TIM AUDITOR
-        // ==========================================
         $assignment = $documentRequest->assignment;
         $auditors = $assignment->auditors()->where('is_active', true)->get();
 

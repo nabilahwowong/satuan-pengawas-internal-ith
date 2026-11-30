@@ -4,12 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditAssignment;
 use App\Models\AuditFinding;
-use App\Models\AuditReport;
 use App\Models\Recommendation;
 use App\Models\SurveyResponse;
 use App\Models\User;
 use App\Models\WorkUnit;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class DashboardController extends Controller
@@ -93,22 +91,5 @@ class DashboardController extends Controller
         ];
 
         return view('dashboard.auditee', compact('stats'));
-    }
-
-    public function approver()
-    {
-        $stats = [
-            'pending_approvals' => AuditReport::where('status', 'submitted')->count(),
-            'approved_reports' => AuditReport::where('status', 'approved')->count(),
-            'audits_in_monitoring' => AuditAssignment::where('status', 'in_monitoring')->count(),
-            'total_completed_audits' => AuditAssignment::where('status', 'completed')->count(),
-            'reports_to_review' => AuditReport::with(['assignment.workUnit', 'creator'])
-                ->where('status', 'submitted')
-                ->latest()
-                ->take(5)
-                ->get(),
-        ];
-
-        return view('dashboard.approver', compact('stats'));
     }
 }

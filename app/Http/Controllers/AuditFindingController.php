@@ -12,13 +12,25 @@ use Illuminate\Support\Facades\Schema;
 
 class AuditFindingController extends Controller
 {
+    protected function authorizeAuditeeUnit(?int $assignmentWorkUnitId): void
+    {
+        $user = Auth::user();
+        if ($user && $user->role === 'auditee') {
+            if (empty($user->work_unit_id) || (int) $assignmentWorkUnitId !== (int) $user->work_unit_id) {
+                abort(403, 'Anda tidak memiliki akses ke data unit kerja lain.');
+            }
+        }
+    }
+
     public function index(AuditAssignment $assignment)
     {
+        $this->authorizeAuditeeUnit($assignment->work_unit_id);
+
         $assignment->load([
             'workUnit',
             'auditors',
             'findings.recommendations',
-            'findings.responses.user'
+            'findings.responses.user',
         ]);
 
         return view('assignments.findings.index', compact('assignment'));
@@ -81,11 +93,13 @@ class AuditFindingController extends Controller
 
     public function storeResponse(Request $request, AuditFinding $finding)
     {
+        $finding->loadMissing('assignment');
+        $this->authorizeAuditeeUnit($finding->assignment?->work_unit_id);
+
         $request->validate([
             'response' => ['required', 'string'],
         ]);
 
-        // Cek apakah user yang login dari unit terkait sudah pernah mengirim tanggapan untuk temuan ini
         $existingResponse = FindingResponse::where('finding_id', $finding->id)
             ->where('user_id', Auth::id())
             ->first();
@@ -104,4 +118,3 @@ class AuditFindingController extends Controller
         return back()->with('success', 'Tanggapan berhasil dikirim.');
     }
 }
-

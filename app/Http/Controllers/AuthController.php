@@ -64,7 +64,6 @@ class AuthController extends Controller
             'admin' => redirect()->route('admin.dashboard'),
             'auditor' => redirect()->route('auditor.dashboard'),
             'auditee' => redirect()->route('auditee.dashboard'),
-            'approver' => redirect()->route('approver.dashboard'),
             default => redirect()->route('public.home'),
         };
     }

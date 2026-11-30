@@ -61,26 +61,37 @@
                     @if (in_array($role, ['admin', 'auditor']))
                         <div class="pt-3 pb-1 text-[9px] font-black text-blue-200 uppercase tracking-widest px-3">Pengawasan</div>
                         <a href="{{ route('assignments.index') }}"
-                           class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('assignments.*') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
+                        class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('assignments.*') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
                             <span class="text-sm">📋</span> <span>Penugasan Audit</span>
+                        </a>
+                        <a href="{{ route('reports.index') }}"
+                        class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('reports.*') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
+                            <span class="text-sm">📄</span> <span>Laporan (LHP)</span>
                         </a>
                         <div class="pt-3 pb-1 text-[9px] font-black text-blue-200 uppercase tracking-widest px-3">Konten Publik</div>
                         <a href="{{ route('content.index') }}"
-                           class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('content.*') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
+                        class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('content.*') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
                             <span class="text-sm">✏️</span> <span>Kelola Profil & Proker</span>
                         </a>
                     @endif
 
                     <!-- Menu Pemantauan -->
-                    @if(in_array($role, ['admin', 'auditor', 'approver']))
+                    @if (in_array($role, ['admin', 'auditor']))
                         <a href="{{ route('monitoring.index') }}"
                            class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('monitoring.*') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
                             <span class="text-sm">📈</span> <span>Rekapitulasi Pemantauan</span>
                         </a>
+
+                        <a href="{{ route('surveys.results') }}"
+                        class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('surveys.results') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
+                            <span class="text-sm">📊</span> <span>Hasil Survei</span>
+                        </a>
                     @endif
 
+
+
                     <!-- Menu Jejak Audit -->
-                    @if(in_array($role, ['admin', 'approver']))
+                    @if ($role === 'admin')
                         <a href="{{ route('logs.index') }}"
                            class="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all {{ request()->routeIs('logs.*') ? 'bg-white text-blue-600 shadow-sm' : 'text-blue-100 hover:bg-blue-500/50 hover:text-white' }}">
                             <span class="text-sm">🛡️</span> <span>Jejak Audit (Activity Log)</span>

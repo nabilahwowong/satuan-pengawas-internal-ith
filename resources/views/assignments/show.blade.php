@@ -70,11 +70,14 @@
             <h2 class="text-base sm:text-lg font-bold text-slate-900">{{ $assignment->title }}</h2>
             <p class="text-xs text-slate-500">{{ $assignment->scope ?? 'Pemeriksaan operasional dan kepatuhan unit kerja.' }}</p>
         </div>
-        <div class="bg-slate-50 px-4 py-3 rounded-xl border border-slate-200/70 shrink-0 w-full md:w-auto md:text-right">
-            <p class="text-[10px] uppercase font-bold text-slate-400">Masa Pemeriksaan</p>
-            <p class="text-xs font-semibold text-slate-700 mt-0.5">
-                {{ \Carbon\Carbon::parse($assignment->start_date)->format('d M Y') }} - {{ \Carbon\Carbon::parse($assignment->end_date)->format('d M Y') }}
-            </p>
+
+        <div class="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end gap-2.5 shrink-0 w-full md:w-auto">
+            <div class="bg-slate-50 px-4 py-2.5 rounded-xl border border-slate-200/70 md:text-right">
+                <p class="text-[10px] uppercase font-bold text-slate-400">Masa Pemeriksaan</p>
+                <p class="text-xs font-semibold text-slate-700 mt-0.5">
+                    {{ \Carbon\Carbon::parse($assignment->start_date)->format('d M Y') }} - {{ \Carbon\Carbon::parse($assignment->end_date)->format('d M Y') }}
+                </p>
+            </div>
         </div>
     </div>
 

@@ -15,9 +15,21 @@ use Illuminate\Support\Facades\Schema;
 
 class FollowUpController extends Controller
 {
+    protected function authorizeAuditeeUnit(?int $assignmentWorkUnitId): void
+    {
+        $user = Auth::user();
+        if ($user && $user->role === 'auditee') {
+            if (empty($user->work_unit_id) || (int) $assignmentWorkUnitId !== (int) $user->work_unit_id) {
+                abort(403, 'Anda tidak memiliki akses ke data unit kerja lain.');
+            }
+        }
+    }
+
     // Halaman pemantauan matriks tindak lanjut rekomendasi
     public function index(AuditAssignment $assignment)
     {
+        $this->authorizeAuditeeUnit($assignment->work_unit_id);
+
         $assignment->load([
             'workUnit',
             'findings.recommendations.followUps.submittedBy',
@@ -27,15 +39,16 @@ class FollowUpController extends Controller
         return view('followups.index', compact('assignment'));
     }
 
-    // Auditee mengunggah laporan tindakan & bukti tindak lanjut
     // Auditee mengunggah laporan tindakan & bukti tindak lanjut (maksimal 1x selama belum diminta revisi)
     public function storeSubmission(Request $request, Recommendation $recommendation)
     {
+        $recommendation->loadMissing('finding.assignment');
+        $this->authorizeAuditeeUnit($recommendation->finding?->assignment?->work_unit_id);
+
         $existingSubmission = FollowUpSubmission::where('recommendation_id', $recommendation->id)
             ->latest()
             ->first();
 
-        // Jika sudah pernah mengirim dan belum berstatus revision_required, cegah pengiriman ulang
         if ($existingSubmission && $existingSubmission->status !== 'revision_required') {
             return back()->with('error', 'Bukti tindak lanjut untuk rekomendasi ini sudah dikirim dan tidak dapat diisi berulang kali.');
         }
@@ -47,11 +60,10 @@ class FollowUpController extends Controller
         $request->validate([
             'action_taken' => ['nullable', 'string', 'required_without:notes'],
             'notes' => ['nullable', 'string', 'required_without:action_taken'],
-            'evidence_file' => ['required', 'file', 'mimes:pdf,docx,xlsx,zip,jpg,png', 'max:20480'], // maks 20MB
+            'evidence_file' => ['required', 'file', 'mimes:pdf,docx,xlsx,zip,jpg,png', 'max:20480'],
         ]);
 
         $actionTaken = $request->input('action_taken') ?? $request->input('notes');
-        $recommendation->loadMissing('finding.assignment');
 
         $uploadedFile = $request->file('evidence_file');
         $originalName = $uploadedFile->getClientOriginalName();
@@ -80,17 +92,14 @@ class FollowUpController extends Controller
 
             FollowUpSubmission::create($payload);
 
-            // Ubah status rekomendasi menjadi sedang diproses
             $recommendation->update(['status' => 'under_review']);
 
-            // Catat ke Jejak Audit Sistem
             ActivityLog::record(
                 'SUBMIT',
                 'Tindak Lanjut',
                 "Mengunggah bukti tindak lanjut untuk rekomendasi #{$recommendation->id}."
             );
 
-            // Kirim notifikasi ke tim auditor penugasan terkait
             $assignment = $recommendation->finding->assignment;
             $assignment->loadMissing(['auditors', 'workUnit']);
 
@@ -129,7 +138,6 @@ class FollowUpController extends Controller
                 $recommendation->update(['status' => 'in_progress']);
             }
 
-            // Catat ke Jejak Audit Sistem
             $statusLabel = $validated['status'] === 'verified' ? 'Memverifikasi (Sesuai)' : 'Meminta revisi';
             ActivityLog::record(
                 'VERIFY',
@@ -137,7 +145,6 @@ class FollowUpController extends Controller
                 "{$statusLabel} bukti tindak lanjut rekomendasi #{$submission->recommendation_id}."
             );
 
-            // Kirim notifikasi hasil verifikasi kembali ke Auditee yang mengunggah bukti
             if ($submission->submittedBy) {
                 $notifTitle = $validated['status'] === 'verified'
                     ? 'Tindak Lanjut Disetujui (Tuntas)'
@@ -154,7 +161,6 @@ class FollowUpController extends Controller
                 ));
             }
 
-            // Pengecekan otomatis: Jika seluruh rekomendasi pada audit ini sudah 'closed'
             $assignment = $recommendation->finding->assignment;
             $allRecommendations = Recommendation::whereHas('finding', function ($q) use ($assignment) {
                 $q->where('assignment_id', $assignment->id);

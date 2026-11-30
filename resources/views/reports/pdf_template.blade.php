@@ -14,12 +14,14 @@
             color: #000;
         }
 
-        /* STYLING KOP SURAT */
+        /* STYLING KOP SURAT RESMI */
+        .letterhead {
+            margin-bottom: 14px;
+        }
         .kop-table {
             width: 100%;
             border-collapse: collapse;
             border: none;
-            margin-bottom: 0;
         }
         .kop-table td {
             vertical-align: middle;
@@ -31,55 +33,73 @@
             text-align: left;
         }
         .col-logo-ith img {
-            max-height: 80px;
+            height: 76px;
             width: auto;
+            max-width: 100%;
+            object-fit: contain;
+            display: block;
         }
         .col-text {
-            width: 70%;
+            width: 68%;
             text-align: center;
-            line-height: 1.15;
+            line-height: 1.18;
+            padding: 0 8px;
         }
         .col-logo-spi {
-            width: 15%;
+            width: 17%;
             text-align: right;
         }
+        /* Diperbesar sedikit agar proporsional karena logoSPI.jpeg memiliki margin putih */
         .col-logo-spi img {
-            max-height: 75px;
+            height: 92px;
             width: auto;
+            max-width: 115px;
+            object-fit: contain;
+            display: inline-block;
         }
         .kemen-title {
-            font-size: 10.5pt;
+            font-size: 10pt;
             font-weight: bold;
             text-transform: uppercase;
+            letter-spacing: 0.2px;
             margin: 0;
         }
         .ith-title {
-            font-size: 12.5pt;
+            font-size: 12pt;
             font-weight: bold;
             text-transform: uppercase;
-            margin: 2px 0 0 0;
+            letter-spacing: 0.3px;
+            margin: 1px 0;
         }
         .spi-title {
-            font-size: 12.5pt;
+            font-size: 11pt;
             font-weight: bold;
             text-transform: uppercase;
-            margin: 2px 0 0 0;
+            margin: 1px 0 2px 0;
         }
         .contact-info {
             font-size: 8.5pt;
-            margin-top: 4px;
+            line-height: 1.25;
+            margin-top: 2px;
         }
-        .kop-line {
+        .kop-line-top {
             border: 0;
-            border-top: 3px double #000;
+            border-top: 2.5px solid #000;
             height: 0;
-            margin: 6px 0 16px 0;
+            margin: 8px 0 2px 0;
+        }
+        .kop-line-bottom {
+            border: 0;
+            border-top: 1px solid #000;
+            height: 0;
+            margin: 0;
         }
 
         /* STYLING NASKAH LHP */
         .title-doc {
             text-align: center;
-            margin-bottom: 20px;
+            margin-top: 14px;
+            margin-bottom: 18px;
         }
         .title-doc h1 {
             font-size: 13pt;
@@ -152,11 +172,24 @@
             <tr>
                 <td class="col-logo-ith">
                     @php
-                        $pathIth = public_path('images/logo_ith.png');
-                        $logoIthData = file_exists($pathIth) ? 'data:image/png;base64,' . base64_encode(file_get_contents($pathIth)) : null;
+                        $candidatesIth = [
+                            public_path('images/Logo Clean ith.png'),
+                            public_path('images/Logo Clean ith.jpg'),
+                            public_path('images/Logo Clean ith.jpeg'),
+                            public_path('images/logo_ith.png'),
+                        ];
+                        $logoIthData = null;
+                        foreach ($candidatesIth as $candidate) {
+                            if (file_exists($candidate)) {
+                                $ext = strtolower(pathinfo($candidate, PATHINFO_EXTENSION));
+                                $mime = ($ext === 'jpg' || $ext === 'jpeg') ? 'image/jpeg' : 'image/png';
+                                $logoIthData = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($candidate));
+                                break;
+                            }
+                        }
                     @endphp
                     @if($logoIthData)
-                        <img src="{{ $logoIthData }}" alt="Logo ITH">
+                        <img src="{{ $logoIthData }}" alt="Logo Clean ITH">
                     @endif
                 </td>
                 <td class="col-text">
@@ -164,14 +197,14 @@
                     <div class="ith-title">INSTITUT TEKNOLOGI BACHARUDDIN JUSUF HABIBIE</div>
                     <div class="spi-title">SATUAN PENGAWAS INTERNAL</div>
                     <div class="contact-info">
-                        Jl. Balai Kota No. 1, Kota Parepare 91122, Sulawesi Selatan (0421)–2924000<br>
-                        Laman: ith.ac.id | Pos-el: spi@ith.ac.id
+                        Jl. Balai Kota No. 1, Kota Parepare 91122, Sulawesi Selatan<br>
+                        Telp. (0421) 2924000 &bull; Laman: ith.ac.id &bull; Pos-el: spi@ith.ac.id
                     </div>
                 </td>
                 <td class="col-logo-spi">
                     @php
-                        $pathSpi = public_path('images/logo_spi.png');
-                        $logoSpiData = file_exists($pathSpi) ? 'data:image/png;base64,' . base64_encode(file_get_contents($pathSpi)) : null;
+                        $pathSpi = public_path('images/logoSPI.jpeg');
+                        $logoSpiData = file_exists($pathSpi) ? 'data:image/jpeg;base64,' . base64_encode(file_get_contents($pathSpi)) : null;
                     @endphp
                     @if($logoSpiData)
                         <img src="{{ $logoSpiData }}" alt="Logo SPI ITH">
@@ -179,7 +212,8 @@
                 </td>
             </tr>
         </table>
-        <div class="kop-line"></div>
+        <div class="kop-line-top"></div>
+        <div class="kop-line-bottom"></div>
     </div>
 
     <!-- JUDUL DOKUMEN -->
@@ -215,7 +249,11 @@
     <!-- RINGKASAN EKSEKUTIF -->
     <h4 class="section-title">I. Ringkasan Eksekutif</h4>
     <div style="text-align: justify; margin-bottom: 15px; font-size: 10.5pt;">
-        {!! nl2br(e($report->executive_summary)) !!}
+        @if(filled($report->executive_summary))
+            {!! nl2br(e($report->executive_summary)) !!}
+        @else
+            <em>Ringkasan eksekutif belum diisi.</em>
+        @endif
     </div>
 
     <!-- TABEL TEMUAN & REKOMENDASI -->
@@ -241,11 +279,21 @@
                     <td>{{ $f->criteria ?? '-' }}</td>
                     <td>{{ $f->effect ?? '-' }}</td>
                     <td>
-                        <ol style="margin: 0; padding-left: 14px;">
-                            @foreach ($f->recommendations as $rec)
-                                <li>{{ $rec->description }}</li>
-                            @endforeach
-                        </ol>
+                        @php
+                            $recTexts = ($f->recommendations ?? collect())
+                                ->map(fn ($rec) => $rec->description ?? $rec->recommendation_text ?? $rec->recommendation ?? $rec->content ?? null)
+                                ->filter()
+                                ->values();
+                        @endphp
+                        @if($recTexts->isNotEmpty())
+                            <ol style="margin: 0; padding-left: 16px;">
+                                @foreach ($recTexts as $recText)
+                                    <li>{{ $recText }}</li>
+                                @endforeach
+                            </ol>
+                        @else
+                            -
+                        @endif
                     </td>
                 </tr>
             @empty

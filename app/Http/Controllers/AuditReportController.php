@@ -5,27 +5,81 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\AuditAssignment;
 use App\Models\AuditReport;
-use App\Models\ReportApproval;
 use App\Models\User;
 use App\Notifications\SpiActivityNotification;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 
 class AuditReportController extends Controller
 {
+
+    // Cek apakah seluruh tindak lanjut pada penugasan sudah selesai
+    protected function isFollowUpCompleted(AuditAssignment $assignment): bool
+    {
+        // Jika LHP sudah terlanjur dibuat, tetap tampilkan agar bisa dikelola/dicetak
+        if ($assignment->report) {
+            return true;
+        }
+
+        $recommendations = $assignment->findings->flatMap(function ($finding) {
+            return $finding->recommendations ?? collect();
+        });
+
+        if ($recommendations->isEmpty()) {
+            return false;
+        }
+
+        return $recommendations->every(function ($rec) {
+            $isClosed = strtolower((string) ($rec->status ?? '')) === 'closed';
+            $subs = $rec->followUps ?? $rec->followUpSubmissions ?? collect();
+            $hasVerified = $subs->contains(function ($sub) {
+                return strtolower((string) ($sub->status ?? '')) === 'verified';
+            });
+
+            return $isClosed || $hasVerified;
+        });
+    }
+
+    // Menampilkan daftar penugasan yang tindak lanjutnya sudah selesai di menu LHP
+    public function index()
+    {
+        $allAssignments = AuditAssignment::with([
+            'workUnit',
+            'report',
+            'findings.recommendations.followUps',
+        ])
+            ->latest()
+            ->get();
+
+        $assignments = $allAssignments->filter(function ($item) {
+            return $this->isFollowUpCompleted($item);
+        })->values();
+
+        $selectedId = request('assignment');
+        $assignment = $selectedId
+            ? $assignments->firstWhere('id', (int) $selectedId)
+            : $assignments->first();
+
+        if ($assignment) {
+            $assignment->load(['workUnit', 'auditors', 'findings.recommendations', 'report']);
+        }
+
+        $report = $assignment?->report;
+
+        return view('reports.show', compact('assignments', 'assignment', 'report'));
+    }
+    
     // Menampilkan halaman LHP per penugasan
     public function show(AuditAssignment $assignment)
     {
-        $assignment->load(['workUnit', 'auditors', 'findings.recommendations', 'report.approvals.approver']);
+        $assignment->load(['workUnit', 'auditors', 'findings.recommendations', 'report']);
         $report = $assignment->report;
 
         return view('reports.show', compact('assignment', 'report'));
     }
 
-    // Ekspor / Cetak LHP Resmi dalam Format PDF
+    // Ekspor / Cetak LHP Resmi dalam Format PDF langsung dari pdf_template
     public function downloadPdf(AuditAssignment $assignment)
     {
         $assignment->load([
@@ -34,7 +88,7 @@ class AuditReportController extends Controller
             'members.user',
             'report.creator',
             'report.approver',
-            'findings.recommendations.followUps'
+            'findings.recommendations.followUps',
         ]);
 
         $report = $assignment->report;
@@ -44,125 +98,67 @@ class AuditReportController extends Controller
         }
 
         $pdf = Pdf::loadView('reports.pdf_template', compact('assignment', 'report'))
-                  ->setPaper('a4', 'portrait');
+            ->setPaper('a4', 'portrait');
 
         $fileName = 'LHP-' . str_replace(['/', ' '], '-', $report->report_number) . '.pdf';
 
         return $pdf->download($fileName);
     }
 
-    // Auditor/Admin membuat draf LHP atau memperbarui berkas LHP
+    // Auditor/Admin membuat atau memperbarui data LHP (langsung siap dicetak ke PDF)
     public function storeOrUpdate(Request $request, AuditAssignment $assignment)
     {
-        $request->validate([
+        $validated = $request->validate([
             'report_number' => ['required', 'string', 'max:100'],
             'report_date' => ['required', 'date'],
-            'report_file' => ['nullable', 'file', 'mimes:pdf', 'max:25600'], // maks 25MB PDF
+            'executive_summary' => ['required', 'string'],
         ]);
-
-        $filePath = null;
-        if ($request->hasFile('report_file')) {
-            $filePath = $request->file('report_file')->store('audit_reports/' . $assignment->id, 'public');
-        }
 
         $report = $assignment->report;
 
         if ($report) {
             $report->update([
-                'report_number' => $request->input('report_number'),
-                'report_date' => $request->input('report_date'),
-                'file_path' => $filePath ?? $report->file_path,
+                'report_number' => $validated['report_number'],
+                'report_date' => $validated['report_date'],
+                'executive_summary' => $validated['executive_summary'],
                 'status' => 'draft',
             ]);
         } else {
-            $report = $assignment->report()->create([
-                'report_number' => $request->input('report_number'),
-                'report_date' => $request->input('report_date'),
-                'file_path' => $filePath,
+            $assignment->report()->create([
+                'report_number' => $validated['report_number'],
+                'report_date' => $validated['report_date'],
+                'executive_summary' => $validated['executive_summary'],
                 'status' => 'draft',
             ]);
         }
 
         $assignment->update(['status' => 'draft_lhp']);
 
-        return back()->with('success', 'Draf Laporan Hasil Pengawasan (LHP) berhasil disimpan.');
+        return back()->with('success', 'Data Laporan Hasil Pengawasan (LHP) berhasil disimpan dan siap diunduh dalam bentuk PDF.');
     }
 
-    // Mengajukan LHP ke Kepala SPI
+    // Mengajukan LHP (tanpa mewajibkan upload file eksternal karena PDF digenerate dari sistem)
     public function submitForApproval(AuditReport $report)
     {
-        if (!$report->file_path) {
-            return back()->withErrors(['error' => 'Harap unggah berkas draf LHP sebelum mengajukan pengesahan.']);
-        }
-
         $report->update(['status' => 'submitted_for_approval']);
         $report->assignment->update(['status' => 'lhp_review']);
 
-        // Catat ke Jejak Audit Sistem
         ActivityLog::record(
             'SUBMIT',
             'Laporan (LHP)',
-            "Mengajukan draf LHP nomor {$report->report_number} kepada Kepala SPI."
+            "Mengajukan draf LHP nomor {$report->report_number}."
         );
 
-        // Kirim notifikasi ke seluruh akun Approver (Kepala SPI)
-        $approvers = User::where('role', 'approver')->where('is_active', true)->get();
-        Notification::send($approvers, new SpiActivityNotification(
-            'Pengajuan Telaah LHP Baru',
-            "Tim Auditor mengajukan draf LHP {$report->report_number} untuk ditelaah.",
-            route('assignments.report', $report->assignment_id),
-            'warning'
-        ));
-
-        return back()->with('success', 'LHP berhasil diajukan ke Kepala SPI untuk ditelaah dan disahkan.');
-    }
-
-    // Tindakan Kepala SPI (Setujui / Tolak)
-    public function decideApproval(Request $request, AuditReport $report)
-    {
-        $validated = $request->validate([
-            'decision' => ['required', 'in:approved,rejected'],
-            'notes' => ['nullable', 'string'],
-        ]);
-
-        DB::transaction(function () use ($validated, $report) {
-            // Catat riwayat persetujuan
-            ReportApproval::create([
-                'report_id' => $report->id,
-                'approver_id' => Auth::id(),
-                'decision' => $validated['decision'],
-                'notes' => $validated['notes'] ?? null,
-                'decided_at' => now(),
-            ]);
-
-            if ($validated['decision'] === 'approved') {
-                $report->update(['status' => 'approved']);
-                // Ubah status penugasan menjadi pemantauan tindak lanjut
-                $report->assignment->update(['status' => 'in_monitoring']);
-            } else {
-                $report->update(['status' => 'rejected']);
-                $report->assignment->update(['status' => 'draft_lhp']);
-            }
-
-            // Catat ke Jejak Audit Sistem
-            $statusText = $validated['decision'] === 'approved' ? 'Menyetujui' : 'Menolak (Revisi)';
-            ActivityLog::record(
-                strtoupper($validated['decision']),
-                'Laporan (LHP)',
-                "{$statusText} naskah LHP nomor {$report->report_number}."
-            );
-
-            // Kirim notifikasi ke anggota tim auditor pada penugasan ini
-            $auditors = $report->assignment->auditors;
-            $statusMsg = $validated['decision'] === 'approved' ? 'telah DISAHKAN oleh Kepala SPI.' : 'DIKEMBALIKAN untuk revisi.';
-            Notification::send($auditors, new SpiActivityNotification(
-                'Keputusan Pengesahan LHP',
-                "LHP {$report->report_number} {$statusMsg}",
+        $admins = User::where('role', 'admin')->where('is_active', true)->get();
+        if ($admins->isNotEmpty()) {
+            Notification::send($admins, new SpiActivityNotification(
+                'Pengajuan Telaah LHP Baru',
+                "Tim Auditor mengajukan draf LHP {$report->report_number} untuk ditelaah.",
                 route('assignments.report', $report->assignment_id),
-                $validated['decision'] === 'approved' ? 'success' : 'warning'
+                'warning'
             ));
-        });
+        }
 
-        return back()->with('success', 'Keputusan pengesahan LHP berhasil dicatat.');
+        return back()->with('success', 'LHP berhasil diajukan.');
     }
 }

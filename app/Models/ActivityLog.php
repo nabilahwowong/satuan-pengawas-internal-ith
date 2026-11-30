@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
+use Throwable;
 
 class ActivityLog extends Model
 {
@@ -19,12 +20,21 @@ class ActivityLog extends Model
      */
     public static function record(string $action, string $module, string $description): void
     {
-        self::create([
-            'user_id' => Auth::id(),
-            'action' => strtoupper($action),
-            'module' => $module,
-            'description' => $description,
-            'ip_address' => request()->ip(),
-        ]);
+        try {
+            $ipAddress = null;
+            if (app()->bound('request') && request()) {
+                $ipAddress = request()->ip();
+            }
+
+            self::create([
+                'user_id' => Auth::id(),
+                'action' => strtoupper(trim($action)),
+                'module' => trim($module),
+                'description' => trim($description),
+                'ip_address' => $ipAddress,
+            ]);
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 }

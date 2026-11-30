@@ -43,6 +43,9 @@ Route::get('/berita/{post}', [PublicController::class, 'showPost'])->name('publi
 
 // Survei Persepsi Publik Kampus ITH
 Route::get('/survei-kepuasan', [SurveyController::class, 'index'])->name('surveys.index');
+Route::get('/survei-kepuasan/{survey}', function () {
+    return redirect()->route('surveys.index');
+});
 Route::post('/survei-kepuasan/{survey}', [SurveyController::class, 'store'])->name('surveys.store');
 
 /*
@@ -115,7 +118,7 @@ Route::middleware('auth')->group(function () {
 
         // Master Data
         Route::resource('units', WorkUnitController::class)->except(['create', 'edit', 'show']);
-        Route::resource('users', UserController::class)->only(['index', 'store', 'destroy']);
+        Route::resource('users', UserController::class)->only(['index', 'store', 'update', 'destroy']);
 
         // CMS Publik
         Route::get('/cms', [CmsController::class, 'index'])->name('cms.index');
@@ -141,10 +144,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/ruang-kerja/dokumen', [AuditeeWorkspaceController::class, 'documents'])->name('documents');
         Route::get('/ruang-kerja/temuan', [AuditeeWorkspaceController::class, 'findings'])->name('findings');
         Route::get('/ruang-kerja/tindak-lanjut', [AuditeeWorkspaceController::class, 'followups'])->name('followups');
-    });
-
-    Route::middleware('role:approver')->prefix('approver')->name('approver.')->group(function () {
-        Route::get('/dashboard', [DashboardController::class, 'approver'])->name('dashboard');
     });
 
     // ==========================================
@@ -202,10 +201,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/reports/{report}/submit', [AuditReportController::class, 'submitForApproval'])->name('reports.submit');
     });
 
-    Route::middleware('role:approver,admin')->group(function () {
-        Route::post('/reports/{report}/decide', [AuditReportController::class, 'decideApproval'])->name('reports.decide');
-    });
-
     // E. Pemantauan Tindak Lanjut Rekomendasi (Follow-Up)
     Route::get('/assignments/{assignment}/followups', [FollowUpController::class, 'index'])->name('assignments.followups');
 
@@ -229,8 +224,12 @@ Route::middleware('auth')->group(function () {
         Route::post('/followups/{submission}/verify', [FollowUpController::class, 'verifySubmission'])->name('followups.verify');
     });
 
+    Route::middleware('role:admin,auditor')->group(function () {
+        Route::get('/lhp', [AuditReportController::class, 'index'])->name('reports.index');
+    });
+
     // ==========================================
-    // 4. KELOLA PROFIL & KONTEN (ADMIN, AUDITOR, APPROVER)
+    // 4. KELOLA PROFIL & KONTEN (ADMIN, AUDITOR)
     // ==========================================
     Route::middleware('role:admin,auditor')->prefix('portal-konten')->name('content.')->group(function () {
         Route::get('/', [ContentManagementController::class, 'index'])->name('index');
@@ -257,12 +256,13 @@ Route::middleware('auth')->group(function () {
         Route::delete('/profil-menu-items/{item}', [ContentManagementController::class, 'destroyProfileMenuItem'])->name('profile-menu-items.destroy');
     });
 
-    Route::middleware('role:admin,auditor,approver')->group(function () {
+    Route::middleware('role:admin,auditor')->group(function () {
         Route::get('/monitoring/rekapitulasi', [MonitoringExportController::class, 'index'])->name('monitoring.index');
         Route::get('/monitoring/export-csv', [MonitoringExportController::class, 'exportCsv'])->name('monitoring.export');
+        Route::get('/hasil-survei', [SurveyController::class, 'results'])->name('surveys.results');
     });
 
-    Route::middleware('role:admin,approver')->group(function () {
+    Route::middleware('role:admin')->group(function () {
         Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('logs.index');
     });
 
