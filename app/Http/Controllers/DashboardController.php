@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\AuditAssignment;
 use App\Models\AuditFinding;
+use App\Models\DocumentRequest;
 use App\Models\Recommendation;
 use App\Models\SurveyResponse;
 use App\Models\User;
@@ -14,11 +16,18 @@ class DashboardController extends Controller
 {
     public function admin()
     {
+        $totalUnits = WorkUnit::count();
+        $totalUsers = User::count();
+        $totalAudits = AuditAssignment::count();
+        $activeAssignments = AuditAssignment::where('status', '!=', 'completed')->count();
+        $totalSurveys = SurveyResponse::count();
+
         $stats = [
-            'total_users' => User::count(),
-            'total_units' => WorkUnit::count(),
-            'total_audits' => AuditAssignment::count(),
-            'total_surveys' => SurveyResponse::count(),
+            'units_count' => $totalUnits,
+            'users_count' => $totalUsers,
+            'total_audits' => $totalAudits,
+            'active_assignments' => $activeAssignments,
+            'total_surveys' => $totalSurveys,
             'audit_statuses' => [
                 'draft' => AuditAssignment::where('status', 'draft')->count(),
                 'ongoing' => AuditAssignment::where('status', 'ongoing')->count(),
@@ -26,6 +35,7 @@ class DashboardController extends Controller
                 'completed' => AuditAssignment::where('status', 'completed')->count(),
             ],
             'recent_audits' => AuditAssignment::with(['workUnit', 'leader.user'])->latest()->take(5)->get(),
+            'recent_logs' => ActivityLog::with('user')->latest()->take(5)->get(),
         ];
 
         return view('dashboard.admin', compact('stats'));
@@ -35,12 +45,10 @@ class DashboardController extends Controller
     {
         $userId = Auth::id();
 
-        // Cari penugasan di mana user ini terdaftar sebagai anggota atau ketua
         $assignedAuditIds = AuditAssignment::whereHas('members', function ($q) use ($userId) {
             $q->where('user_id', $userId);
         })->pluck('id');
 
-        // Ambil semua ID temuan milik penugasan-penugasan tersebut (pakai kolom assignment_id)
         $findingIds = AuditFinding::whereIn('assignment_id', $assignedAuditIds)->pluck('id');
 
         $stats = [
@@ -66,14 +74,19 @@ class DashboardController extends Controller
     {
         $unitId = Auth::user()->work_unit_id;
 
-        // Ambil semua ID penugasan milik unit kerja yang sedang login
-        $unitAssignmentIds = AuditAssignment::where('work_unit_id', $unitId)->pluck('id');
+        $unitAssignmentIds = AuditAssignment::where('work_unit_id', $unitId)
+            ->where('status', '!=', 'draft')
+            ->pluck('id');
 
-        // Ambil semua ID temuan milik penugasan tersebut (pakai kolom assignment_id)
         $unitFindingIds = AuditFinding::whereIn('assignment_id', $unitAssignmentIds)->pluck('id');
+
+        $pendingDocuments = DocumentRequest::whereIn('assignment_id', $unitAssignmentIds)
+            ->whereIn('status', ['requested', 'revision_needed'])
+            ->count();
 
         $stats = [
             'unit_audits_count' => $unitAssignmentIds->count(),
+            'pending_documents' => $pendingDocuments,
             'open_recommendations' => Recommendation::whereIn('finding_id', $unitFindingIds)
                 ->whereIn('status', ['open', 'in_progress'])
                 ->count(),
@@ -84,6 +97,7 @@ class DashboardController extends Controller
                 ->where('status', 'closed')
                 ->count(),
             'recent_assignments' => AuditAssignment::where('work_unit_id', $unitId)
+                ->where('status', '!=', 'draft')
                 ->with('leader.user')
                 ->latest()
                 ->take(5)

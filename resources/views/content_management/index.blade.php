@@ -7,7 +7,7 @@
     $profilesCollection = $profileMenus ?? collect();
     $servicesCollection = $serviceMenus ?? collect();
 
-    $initialTab = old('_tab') ?? (request()->has('service') ? 'layanan' : 'profil');
+    $initialTab = session('_tab') ?? old('_tab') ?? (request()->has('service') ? 'layanan' : 'profil');
 
     $selectedProfileId = old('selected_profile_id')
         ?? request()->query('profile')

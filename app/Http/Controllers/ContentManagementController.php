@@ -11,10 +11,48 @@ use App\Models\WorkProgram;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class ContentManagementController extends Controller
 {
+    private function backWithTab(Request $request, string $key, string $message)
+    {
+        $redirect = back()->with($key, $message);
+        if ($request->filled('_tab')) {
+            $redirect->with('_tab', $request->input('_tab'));
+        }
+
+        return $redirect;
+    }
+
+    private function storeMenuImage(Request $request, string $folder): ?string
+    {
+        if (!$request->hasFile('image')) {
+            return null;
+        }
+
+        return $request->file('image')->store($folder, 'public');
+    }
+
+    private function replaceMenuImage(Request $request, object $model, string $folder): ?string
+    {
+        if (!$request->hasFile('image')) {
+            return null;
+        }
+
+        $column = Schema::hasColumn($model->getTable(), 'image_path')
+            ? 'image_path'
+            : (Schema::hasColumn($model->getTable(), 'image') ? 'image' : null);
+
+        if ($column && !empty($model->{$column})) {
+            Storage::disk('public')->delete(ltrim(str_replace('\\', '/', $model->{$column}), '/'));
+        }
+
+        return $request->file('image')->store($folder, 'public');
+    }
+
     // Menampilkan halaman editor profil, program kerja, sub menu layanan & sub menu profil SPI
     public function index()
     {
@@ -22,7 +60,7 @@ class ContentManagementController extends Controller
         $this->reorderServiceMenus();
         $this->reorderProfileMenus();
 
-        $profile = SpiProfile::firstOrCreate(['id' => 1]);
+        $profile = SpiProfile::first();
         $programs = WorkProgram::orderBy('order_num', 'asc')
             ->orderBy('id', 'asc')
             ->get();
@@ -60,7 +98,7 @@ class ContentManagementController extends Controller
             'updated_by' => Auth::id(),
         ]);
 
-        return back()->with('success', 'Profil, visi, dan misi SPI berhasil diperbarui.');
+        return $this->backWithTab($request, 'success', 'Profil, visi, dan misi SPI berhasil diperbarui.');
     }
 
     // Tambah Program Kerja Baru
@@ -92,7 +130,7 @@ class ContentManagementController extends Controller
             $this->reorderPrograms();
         });
 
-        return back()->with('success', 'Program kerja berhasil ditambahkan.');
+        return $this->backWithTab($request, 'success', 'Program kerja berhasil ditambahkan.');
     }
 
     // Edit Program Kerja
@@ -118,18 +156,18 @@ class ContentManagementController extends Controller
             $this->reorderPrograms();
         });
 
-        return back()->with('success', 'Program kerja berhasil diperbarui.');
+        return $this->backWithTab($request, 'success', 'Program kerja berhasil diperbarui.');
     }
 
     // Hapus Program Kerja & Rapikan Urutan di Bawahnya
-    public function destroyProgram(WorkProgram $program)
+    public function destroyProgram(Request $request, WorkProgram $program)
     {
         DB::transaction(function () use ($program) {
             $program->delete();
             $this->reorderPrograms();
         });
 
-        return back()->with('success', 'Program kerja berhasil dihapus dan nomor urutan telah disesuaikan.');
+        return $this->backWithTab($request, 'success', 'Program kerja berhasil dihapus dan nomor urutan telah disesuaikan.');
     }
 
     // Tambah Sub Menu Layanan Baru
@@ -141,9 +179,10 @@ class ContentManagementController extends Controller
             'summary' => ['nullable', 'string'],
             'order_num' => ['nullable', 'integer', 'min:1'],
             'sync_work_programs' => ['nullable', 'boolean'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        DB::transaction(function () use ($validated) {
+        DB::transaction(function () use ($request, $validated) {
             $highest = ServiceMenu::max('order_num') ?? 0;
             $order = !empty($validated['order_num']) ? (int) $validated['order_num'] : ($highest + 1);
 
@@ -155,7 +194,7 @@ class ContentManagementController extends Controller
                 $counter++;
             }
 
-            ServiceMenu::create([
+            $payload = [
                 'code' => $validated['code'] ?? null,
                 'slug' => $slug,
                 'title' => $validated['title'],
@@ -163,12 +202,19 @@ class ContentManagementController extends Controller
                 'order_num' => $order,
                 'sync_work_programs' => (bool) ($validated['sync_work_programs'] ?? false),
                 'created_by' => Auth::id(),
-            ]);
+            ];
+
+            $imgPath = $this->storeMenuImage($request, 'service_menus');
+            if ($imgPath && Schema::hasColumn('service_menus', 'image_path')) {
+                $payload['image_path'] = $imgPath;
+            }
+
+            ServiceMenu::create($payload);
 
             $this->reorderServiceMenus();
         });
 
-        return back()->with('success', 'Sub menu layanan berhasil ditambahkan.');
+        return $this->backWithTab($request, 'success', 'Sub menu layanan berhasil ditambahkan.');
     }
 
     // Edit Sub Menu Layanan
@@ -180,32 +226,43 @@ class ContentManagementController extends Controller
             'summary' => ['nullable', 'string'],
             'order_num' => ['nullable', 'integer', 'min:1'],
             'sync_work_programs' => ['nullable', 'boolean'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        DB::transaction(function () use ($validated, $serviceMenu) {
-            $serviceMenu->update([
+        DB::transaction(function () use ($request, $validated, $serviceMenu) {
+            $payload = [
                 'code' => $validated['code'] ?? null,
                 'title' => $validated['title'],
                 'summary' => $validated['summary'] ?? null,
                 'order_num' => !empty($validated['order_num']) ? (int) $validated['order_num'] : $serviceMenu->order_num,
                 'sync_work_programs' => (bool) ($validated['sync_work_programs'] ?? false),
-            ]);
+            ];
+
+            $imgPath = $this->replaceMenuImage($request, $serviceMenu, 'service_menus');
+            if ($imgPath && Schema::hasColumn('service_menus', 'image_path')) {
+                $payload['image_path'] = $imgPath;
+            }
+
+            $serviceMenu->update($payload);
 
             $this->reorderServiceMenus();
         });
 
-        return back()->with('success', 'Sub menu layanan berhasil diperbarui.');
+        return $this->backWithTab($request, 'success', 'Sub menu layanan berhasil diperbarui.');
     }
 
     // Hapus Sub Menu Layanan
-    public function destroyServiceMenu(ServiceMenu $serviceMenu)
+    public function destroyServiceMenu(Request $request, ServiceMenu $serviceMenu)
     {
         DB::transaction(function () use ($serviceMenu) {
+            if (Schema::hasColumn('service_menus', 'image_path') && !empty($serviceMenu->image_path)) {
+                Storage::disk('public')->delete(ltrim(str_replace('\\', '/', $serviceMenu->image_path), '/'));
+            }
             $serviceMenu->delete();
             $this->reorderServiceMenus();
         });
 
-        return back()->with('success', 'Sub menu layanan berhasil dihapus.');
+        return $this->backWithTab($request, 'success', 'Sub menu layanan berhasil dihapus.');
     }
 
     // Tambah Rincian Item ke Sub Menu Layanan
@@ -222,7 +279,7 @@ class ContentManagementController extends Controller
             'order_num' => $nextOrder,
         ]);
 
-        return back()->with('success', 'Rincian layanan berhasil ditambahkan.');
+        return $this->backWithTab($request, 'success', 'Rincian layanan berhasil ditambahkan.');
     }
 
     // Edit Rincian Item Sub Menu Layanan
@@ -236,11 +293,11 @@ class ContentManagementController extends Controller
             'content' => $validated['content'],
         ]);
 
-        return back()->with('success', 'Rincian layanan berhasil diperbarui.');
+        return $this->backWithTab($request, 'success', 'Rincian layanan berhasil diperbarui.');
     }
 
     // Hapus Rincian Item Sub Menu Layanan
-    public function destroyServiceMenuItem(ServiceMenuItem $item)
+    public function destroyServiceMenuItem(Request $request, ServiceMenuItem $item)
     {
         $menuId = $item->service_menu_id;
         $item->delete();
@@ -252,7 +309,7 @@ class ContentManagementController extends Controller
             ->values()
             ->each(fn ($row, $idx) => $row->update(['order_num' => $idx + 1]));
 
-        return back()->with('success', 'Rincian layanan berhasil dihapus.');
+        return $this->backWithTab($request, 'success', 'Rincian layanan berhasil dihapus.');
     }
 
     // Tambah Sub Menu Profil SPI Baru
@@ -263,9 +320,10 @@ class ContentManagementController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'summary' => ['nullable', 'string'],
             'order_num' => ['nullable', 'integer', 'min:1'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        DB::transaction(function () use ($validated) {
+        DB::transaction(function () use ($request, $validated) {
             $highest = ProfileMenu::max('order_num') ?? 0;
             $order = !empty($validated['order_num']) ? (int) $validated['order_num'] : ($highest + 1);
 
@@ -277,19 +335,26 @@ class ContentManagementController extends Controller
                 $counter++;
             }
 
-            ProfileMenu::create([
+            $payload = [
                 'code' => $validated['code'] ?? null,
                 'slug' => $slug,
                 'title' => $validated['title'],
                 'summary' => $validated['summary'] ?? null,
                 'order_num' => $order,
                 'created_by' => Auth::id(),
-            ]);
+            ];
+
+            $imgPath = $this->storeMenuImage($request, 'profile_menus');
+            if ($imgPath && Schema::hasColumn('profile_menus', 'image_path')) {
+                $payload['image_path'] = $imgPath;
+            }
+
+            ProfileMenu::create($payload);
 
             $this->reorderProfileMenus();
         });
 
-        return back()->with('success', 'Sub menu Profil SPI berhasil ditambahkan.');
+        return $this->backWithTab($request, 'success', 'Sub menu Profil SPI berhasil ditambahkan.');
     }
 
     // Edit Sub Menu Profil SPI
@@ -300,31 +365,42 @@ class ContentManagementController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'summary' => ['nullable', 'string'],
             'order_num' => ['nullable', 'integer', 'min:1'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        DB::transaction(function () use ($validated, $profileMenu) {
-            $profileMenu->update([
+        DB::transaction(function () use ($request, $validated, $profileMenu) {
+            $payload = [
                 'code' => $validated['code'] ?? null,
                 'title' => $validated['title'],
                 'summary' => $validated['summary'] ?? null,
                 'order_num' => !empty($validated['order_num']) ? (int) $validated['order_num'] : $profileMenu->order_num,
-            ]);
+            ];
+
+            $imgPath = $this->replaceMenuImage($request, $profileMenu, 'profile_menus');
+            if ($imgPath && Schema::hasColumn('profile_menus', 'image_path')) {
+                $payload['image_path'] = $imgPath;
+            }
+
+            $profileMenu->update($payload);
 
             $this->reorderProfileMenus();
         });
 
-        return back()->with('success', 'Sub menu Profil SPI berhasil diperbarui.');
+        return $this->backWithTab($request, 'success', 'Sub menu Profil SPI berhasil diperbarui.');
     }
 
     // Hapus Sub Menu Profil SPI
-    public function destroyProfileMenu(ProfileMenu $profileMenu)
+    public function destroyProfileMenu(Request $request, ProfileMenu $profileMenu)
     {
         DB::transaction(function () use ($profileMenu) {
+            if (Schema::hasColumn('profile_menus', 'image_path') && !empty($profileMenu->image_path)) {
+                Storage::disk('public')->delete(ltrim(str_replace('\\', '/', $profileMenu->image_path), '/'));
+            }
             $profileMenu->delete();
             $this->reorderProfileMenus();
         });
 
-        return back()->with('success', 'Sub menu Profil SPI berhasil dihapus.');
+        return $this->backWithTab($request, 'success', 'Sub menu Profil SPI berhasil dihapus.');
     }
 
     // Tambah Rincian Item ke Sub Menu Profil SPI
@@ -341,7 +417,7 @@ class ContentManagementController extends Controller
             'order_num' => $nextOrder,
         ]);
 
-        return back()->with('success', 'Rincian Profil SPI berhasil ditambahkan.');
+        return $this->backWithTab($request, 'success', 'Rincian Profil SPI berhasil ditambahkan.');
     }
 
     // Edit Rincian Item Sub Menu Profil SPI
@@ -355,11 +431,11 @@ class ContentManagementController extends Controller
             'content' => $validated['content'],
         ]);
 
-        return back()->with('success', 'Rincian Profil SPI berhasil diperbarui.');
+        return $this->backWithTab($request, 'success', 'Rincian Profil SPI berhasil diperbarui.');
     }
 
     // Hapus Rincian Item Sub Menu Profil SPI
-    public function destroyProfileMenuItem(ProfileMenuItem $item)
+    public function destroyProfileMenuItem(Request $request, ProfileMenuItem $item)
     {
         $menuId = $item->profile_menu_id;
         $item->delete();
@@ -371,7 +447,7 @@ class ContentManagementController extends Controller
             ->values()
             ->each(fn ($row, $idx) => $row->update(['order_num' => $idx + 1]));
 
-        return back()->with('success', 'Rincian Profil SPI berhasil dihapus.');
+        return $this->backWithTab($request, 'success', 'Rincian Profil SPI berhasil dihapus.');
     }
 
     // Rapikan nomor urut program kerja menjadi 1, 2, 3, ...

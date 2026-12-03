@@ -7,46 +7,55 @@
 <div class="space-y-6">
     <!-- Filter Survei & Kategori Responden -->
     <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-        <form method="GET" action="{{ route('surveys.results') }}" class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end text-xs">
-            <div>
-                <label for="survey_id" class="block font-semibold text-slate-700 mb-1">Filter Survei</label>
-                <select id="survey_id" name="survey_id"
-                        class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600">
-                    <option value="">Semua Survei</option>
-                    @foreach ($surveys as $s)
-                        <option value="{{ $s->id }}" {{ (string) $selectedSurveyId === (string) $s->id ? 'selected' : '' }}>
-                            {{ $s->title }}
-                        </option>
-                    @endforeach
-                </select>
-            </div>
-
-            @if ($categoryCol)
+        <form method="GET" action="{{ route('surveys.results') }}" class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 text-xs">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1">
                 <div>
-                    <label for="category" class="block font-semibold text-slate-700 mb-1">Kategori Responden</label>
-                    <select id="category" name="category"
+                    <label for="survey_id" class="block font-semibold text-slate-700 mb-1">Filter Survei</label>
+                    <select id="survey_id" name="survey_id"
                             class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600">
-                        <option value="">Semua Kategori</option>
-                        @foreach ($categories as $cat)
-                            <option value="{{ $cat }}" {{ (string) $selectedCategory === (string) $cat ? 'selected' : '' }}>
-                                {{ $cat }}
+                        <option value="">Semua Survei</option>
+                        @foreach ($surveys as $s)
+                            <option value="{{ $s->id }}" {{ (string) $selectedSurveyId === (string) $s->id ? 'selected' : '' }}>
+                                {{ $s->title }}
                             </option>
                         @endforeach
                     </select>
                 </div>
-            @endif
 
-            <div class="flex items-center gap-2">
+                @if ($categoryCol)
+                    <div>
+                        <label for="category" class="block font-semibold text-slate-700 mb-1">Kategori Responden</label>
+                        <select id="category" name="category"
+                                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600">
+                            <option value="">Semua Kategori</option>
+                            @foreach ($categories as $cat)
+                                <option value="{{ $cat }}" {{ (string) $selectedCategory === (string) $cat ? 'selected' : '' }}>
+                                    {{ $cat }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
                 <button type="submit"
                         class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer">
                     Terapkan Filter
                 </button>
+
                 @if ($selectedSurveyId || $selectedCategory)
                     <a href="{{ route('surveys.results') }}"
                        class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">
                         Reset
                     </a>
                 @endif
+
+                <a href="{{ route('surveys.export', array_filter(['survey_id' => $selectedSurveyId, 'category' => $selectedCategory])) }}"
+                   class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-2xs transition">
+                    <span>📥</span>
+                    <span>Export Excel</span>
+                </a>
             </div>
         </form>
     </div>

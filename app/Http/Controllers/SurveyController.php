@@ -7,6 +7,7 @@ use App\Models\ServiceMenu;
 use App\Models\Survey;
 use App\Models\SurveyAnswer;
 use App\Models\SurveyResponse;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -19,7 +20,6 @@ class SurveyController extends Controller
     {
         $surveys = Survey::where('is_active', true)->with('questions')->get();
 
-        // Data menu publik untuk konsistensi navbar publik (cek keberadaan kolom secara aman)
         $profileMenus = collect();
         if (Schema::hasTable('profile_menus')) {
             $query = ProfileMenu::query();
@@ -153,7 +153,8 @@ class SurveyController extends Controller
             ->with('success', 'Terima kasih atas aspirasi dan penilaian Anda terhadap tata kelola kampus ITH.');
     }
 
-    public function results(Request $request)
+    // Helper bersama untuk menyusun data rekap hasil survei
+    private function buildResultsData(Request $request): array
     {
         $surveys = Survey::orderByDesc('is_active')->orderByDesc('id')->get();
         $selectedSurveyId = $request->query('survey_id');
@@ -229,6 +230,7 @@ class SurveyController extends Controller
         $answersByResponse = collect();
         $allNumericRatings = collect();
         $textAspirations = collect();
+        $orderedQuestions = collect();
 
         if ($responses->isNotEmpty() && $respFkCol && $answerValCol) {
             $responseIds = $responses->pluck('id')->all();
@@ -254,18 +256,32 @@ class SurveyController extends Controller
                 $selectCols[] = 'sq.' . $questionTypeCol . ' as _question_type';
             }
 
-            $rawAnswers = $answersQuery->select($selectCols)->get();
+            if ($questFkCol) {
+                $answersQuery->orderBy('sa.' . $questFkCol);
+            }
 
+            $rawAnswers = $answersQuery->select($selectCols)->get();
             $responseMetaMap = $responses->keyBy('id');
 
             foreach ($rawAnswers as $ans) {
-                $qText = $ans->_question_text ?? ('Pertanyaan #' . ($ans->_question_id ?? '-'));
+                $qId = $ans->_question_id ?? null;
+                $qText = $ans->_question_text ?? ('Pertanyaan #' . ($qId ?? '-'));
                 $qType = $ans->_question_type ?? null;
                 $val = (string) ($ans->_answer_value ?? '');
 
+                $qKey = $qId !== null ? (string) $qId : $qText;
+                if (!$orderedQuestions->has($qKey)) {
+                    $orderedQuestions->put($qKey, (object) [
+                        'key' => $qKey,
+                        'text' => $qText,
+                        'type' => $qType,
+                    ]);
+                }
+
                 $normalized = (object) [
                     'response_id' => $ans->_response_id,
-                    'question_id' => $ans->_question_id ?? null,
+                    'question_id' => $qId,
+                    'question_key' => $qKey,
                     'question_text' => $qText,
                     'question_type' => $qType,
                     'answer_value' => $val,
@@ -295,7 +311,7 @@ class SurveyController extends Controller
             : null;
         $totalAspirations = $textAspirations->count();
 
-        return view('surveys.results', compact(
+        return compact(
             'surveys',
             'selectedSurveyId',
             'selectedCategory',
@@ -303,11 +319,195 @@ class SurveyController extends Controller
             'categoryCol',
             'responses',
             'answersByResponse',
+            'orderedQuestions',
             'totalResponses',
             'averageRating',
             'totalAspirations',
             'textAspirations'
-        ));
+        );
+    }
+
+    public function results(Request $request)
+    {
+        $data = $this->buildResultsData($request);
+
+        return view('surveys.results', $data);
+    }
+
+    // Export real-time hasil survei ke format Excel (.csv UTF-8 BOM)
+    public function exportExcel(Request $request)
+    {
+        $data = $this->buildResultsData($request);
+
+        $responses = $data['responses'];
+        $answersByResponse = $data['answersByResponse'];
+        $orderedQuestions = $data['orderedQuestions'];
+        $categoryCol = $data['categoryCol'];
+
+        // Pisahkan pertanyaan rating/skala dan pertanyaan uraian/saran teks
+        $ratingQuestions = collect();
+        $textQuestions = collect();
+
+        foreach ($orderedQuestions as $q) {
+            $isRatingQuestion = ($q->type === 'rating_5');
+            if (!$isRatingQuestion && $responses->isNotEmpty()) {
+                $sampleVals = $responses->map(function ($r) use ($answersByResponse, $q) {
+                    return optional(($answersByResponse[$r->id] ?? collect())->firstWhere('question_key', $q->key))->answer_value;
+                })->filter(fn ($v) => $v !== null && $v !== '');
+
+                $isRatingQuestion = $sampleVals->isNotEmpty() && $sampleVals->every(function ($v) {
+                    return is_numeric($v) && (float) $v >= 1 && (float) $v <= 5;
+                });
+            }
+
+            if ($isRatingQuestion) {
+                $ratingQuestions->put($q->key, $q);
+            } else {
+                $textQuestions->put($q->key, $q);
+            }
+        }
+
+        $timestamp = now()->format('Ymd_His');
+        $fileName = "rekap_hasil_survei_spi_ith_{$timestamp}.csv";
+
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$fileName}\"",
+            'Pragma' => 'no-cache',
+            'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
+            'Expires' => '0',
+        ];
+
+        return response()->stream(function () use ($responses, $answersByResponse, $ratingQuestions, $textQuestions, $categoryCol) {
+            $handle = fopen('php://output', 'w');
+
+            // UTF-8 BOM agar karakter Indonesia tampil tepat di Excel
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            $headerRow = [
+                'No',
+                'Waktu Pengisian',
+                'Judul Survei',
+                'Nama Responden',
+                'Kategori Responden',
+            ];
+
+            $rIdx = 1;
+            foreach ($ratingQuestions as $q) {
+                $headerRow[] = "Skor {$rIdx}: " . $q->text;
+                $rIdx++;
+            }
+
+            foreach ($textQuestions as $q) {
+                $headerRow[] = $q->text;
+            }
+
+            $headerRow[] = 'Rata-Rata Skor';
+            $headerRow[] = 'Predikat';
+
+            fputcsv($handle, $headerRow);
+
+            $no = 1;
+            $columnRatingSums = [];
+            $columnRatingCounts = [];
+
+            foreach ($ratingQuestions as $key => $q) {
+                $columnRatingSums[$key] = 0.0;
+                $columnRatingCounts[$key] = 0;
+            }
+
+            $allRespondentAverages = [];
+
+            foreach ($responses as $resp) {
+                $respAnswers = $answersByResponse[$resp->id] ?? collect();
+                $answerMap = $respAnswers->keyBy('question_key');
+
+                $row = [
+                    $no++,
+                    !empty($resp->created_at) ? Carbon::parse($resp->created_at)->format('Y-m-d H:i:s') : '-',
+                    $resp->survey_title ?? 'Survei Publik',
+                    $resp->respondent_name ?: 'Anonim',
+                    $categoryCol ? ($resp->{$categoryCol} ?? '-') : '-',
+                ];
+
+                $rowRatings = [];
+
+                foreach ($ratingQuestions as $key => $q) {
+                    $ans = $answerMap->get($key);
+                    $val = $ans ? trim((string) $ans->answer_value) : '';
+                    if ($val !== '' && is_numeric($val)) {
+                        $numVal = (float) $val;
+                        $row[] = number_format($numVal, 0, '.', '');
+                        $rowRatings[] = $numVal;
+                        $columnRatingSums[$key] += $numVal;
+                        $columnRatingCounts[$key]++;
+                    } else {
+                        $row[] = '-';
+                    }
+                }
+
+                foreach ($textQuestions as $key => $q) {
+                    $ans = $answerMap->get($key);
+                    $textVal = $ans ? trim((string) $ans->answer_value) : '';
+                    $row[] = $textVal !== '' ? preg_replace("/\r|\n/", ' ', $textVal) : '-';
+                }
+
+                if (!empty($rowRatings)) {
+                    $avgVal = array_sum($rowRatings) / count($rowRatings);
+                    $allRespondentAverages[] = $avgVal;
+                    $row[] = number_format($avgVal, 2, '.', '');
+
+                    if ($avgVal >= 4.20) {
+                        $predikat = 'Sangat Baik';
+                    } elseif ($avgVal >= 3.40) {
+                        $predikat = 'Baik';
+                    } elseif ($avgVal >= 2.60) {
+                        $predikat = 'Cukup';
+                    } else {
+                        $predikat = 'Kurang';
+                    }
+                    $row[] = $predikat;
+                } else {
+                    $row[] = '-';
+                    $row[] = '-';
+                }
+
+                fputcsv($handle, $row);
+            }
+
+            // Baris ringkasan rata-rata di bagian bawah
+            if ($responses->isNotEmpty()) {
+                $summaryRow = [
+                    '',
+                    '',
+                    'RATA-RATA KESELURUHAN',
+                    'Total: ' . $responses->count() . ' Responden',
+                    '',
+                ];
+
+                foreach ($ratingQuestions as $key => $q) {
+                    if ($columnRatingCounts[$key] > 0) {
+                        $summaryRow[] = number_format($columnRatingSums[$key] / $columnRatingCounts[$key], 2, '.', '');
+                    } else {
+                        $summaryRow[] = '-';
+                    }
+                }
+
+                foreach ($textQuestions as $key => $q) {
+                    $summaryRow[] = '-';
+                }
+
+                $overallAvg = !empty($allRespondentAverages)
+                    ? number_format(array_sum($allRespondentAverages) / count($allRespondentAverages), 2, '.', '')
+                    : '-';
+
+                $summaryRow[] = $overallAvg;
+                $summaryRow[] = '';
+
+                fputcsv($handle, $summaryRow);
+            }
+
+            fclose($handle);
+        }, 200, $headers);
     }
 }
-

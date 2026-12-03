@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\Post;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -69,7 +70,13 @@ class CmsController extends Controller
             $data['created_by'] = $authorId;
         }
 
-        Post::create($data);
+        $post = Post::create($data);
+
+        ActivityLog::record(
+            'CREATE',
+            'CMS Berita',
+            "Mempublikasikan berita/pengumuman '{$post->title}'."
+        );
 
         return back()->with('success', 'Berita / pengumuman berhasil dipublikasikan.');
     }
@@ -108,11 +115,19 @@ class CmsController extends Controller
 
         $post->update($data);
 
+        ActivityLog::record(
+            'UPDATE',
+            'CMS Berita',
+            "Memperbarui berita/pengumuman '{$post->title}'."
+        );
+
         return back()->with('success', 'Berita / pengumuman berhasil diperbarui.');
     }
 
     public function destroyPost(Post $post)
     {
+        $title = $post->title;
+
         foreach (['image_path', 'image', 'thumbnail'] as $col) {
             if (Schema::hasColumn('posts', $col) && !empty($post->{$col})) {
                 Storage::disk('public')->delete(ltrim(str_replace('\\', '/', $post->{$col}), '/'));
@@ -120,6 +135,12 @@ class CmsController extends Controller
         }
 
         $post->delete();
+
+        ActivityLog::record(
+            'DELETE',
+            'CMS Berita',
+            "Menghapus berita/pengumuman '{$title}'."
+        );
 
         return back()->with('success', 'Berita / pengumuman berhasil dihapus.');
     }

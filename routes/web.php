@@ -260,6 +260,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/monitoring/rekapitulasi', [MonitoringExportController::class, 'index'])->name('monitoring.index');
         Route::get('/monitoring/export-csv', [MonitoringExportController::class, 'exportCsv'])->name('monitoring.export');
         Route::get('/hasil-survei', [SurveyController::class, 'results'])->name('surveys.results');
+        Route::get('/hasil-survei/export-excel', [SurveyController::class, 'exportExcel'])->name('surveys.export');
     });
 
     Route::middleware('role:admin')->group(function () {
